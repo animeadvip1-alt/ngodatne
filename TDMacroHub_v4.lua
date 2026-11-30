@@ -23,7 +23,7 @@ local isInternalFire = false
 local cachedMoneyLabel = nil
 local lastKnownMoney = 0
 local serverTrackedMoney = nil
-local selectedTroopModel = nil -- Lưu unit người chơi vừa chạm/chọn trên sân
+local selectedTroopModel = nil
 
 -- Xóa UI cũ nếu chạy lại
 local guiParent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -79,7 +79,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -76, 1, 0)
 Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "TD Macro Hub v4 (Place + UI Upgrade)"
+Title.Text = "TD Macro Hub v4.1 (v3 Engine + UI Upg)"
 Title.TextColor3 = Color3.fromRGB(235, 238, 245)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 12
@@ -341,7 +341,7 @@ local function addLog(msg, color)
 end
 
 -- =========================================================================
--- HỆ THỐNG ĐỌC TIỀN TRONG TRẬN
+-- HỆ THỐNG ĐỌC TIỀN TRONG TRẬN (KHÔI PHỤC BỘ DÒ V3 + LỌC CHÍNH XÁC TIỀN CHÍNH)
 -- =========================================================================
 local function parseMoneyText(str)
     if type(str) ~= "string" then return nil end
@@ -383,8 +383,15 @@ local function getCurrentMoney()
         if parsed then return parsed end
     end
 
+    -- Quét trên PlayerGui nhưng BỎ QUA InspectMenu và Shop để không đọc nhầm giá nâng cấp/giá unit!
+    local matchGui = PlayerGui:FindFirstChild("Match")
+    local inspectMenu = matchGui and matchGui:FindFirstChild("InspectMenu")
+
     for _, obj in ipairs(PlayerGui:GetDescendants()) do
         if obj:IsA("TextLabel") and obj.Visible and not obj:IsDescendantOf(ScreenGui) then
+            if inspectMenu and obj:IsDescendantOf(inspectMenu) then
+                continue
+            end
             local nameLower = obj.Name:lower()
             local parentName = obj.Parent and obj.Parent.Name:lower() or ""
             local txt = obj.Text
@@ -411,7 +418,7 @@ local function getCurrentMoney()
 end
 
 -- =========================================================================
--- LƯU & ĐỌC FILE MACRO (.JSON) - HỖ TRỢ CẢ BƯỚC "PACKET" VÀ "UI_UPGRADE"
+-- LƯU & ĐỌC FILE MACRO (.JSON)
 -- =========================================================================
 local function encodeArgsForJson(args)
     local out = {}
@@ -500,7 +507,11 @@ local function getTroopsFolder()
     return workspace:FindFirstChild("Troops") or workspace:FindFirstChild("Units")
 end
 
--- Theo dõi unit người chơi vừa chạm/bấm vào trên sân để mở InspectMenu
+local function countTroopsOnField()
+    local tf = getTroopsFolder()
+    return tf and #tf:GetChildren() or 0
+end
+
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -523,7 +534,6 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     end
 end)
 
--- Tìm unit khớp nhất theo tên và tọa độ (X, Z)
 local function findTroopByPos(unitName, targetPos)
     local troopsFolder = getTroopsFolder()
     if not troopsFolder then return nil end
@@ -539,10 +549,9 @@ local function findTroopByPos(unitName, targetPos)
             end
         end
     end
-    return (bestDist <= 6) and bestModel or bestModel
+    return bestModel
 end
 
--- Tìm nút UpgradeButton trong PlayerGui.Match.InspectMenu.Upgrade.UpgradeButton
 local function getUpgradeButton()
     local matchGui = PlayerGui:FindFirstChild("Match")
     local inspect = matchGui and matchGui:FindFirstChild("InspectMenu")
@@ -551,7 +560,6 @@ local function getUpgradeButton()
     return upgBtn, inspect
 end
 
--- Đọc giá nâng cấp hiển thị ngay trên InspectMenu / UpgradeButton (nếu có)
 local function readInspectUpgradeCost()
     local upgBtn, inspect = getUpgradeButton()
     if upgBtn then
@@ -575,7 +583,6 @@ local function readInspectUpgradeCost()
     return nil
 end
 
--- Mở InspectMenu cho một unit cụ thể trên sân và bấm UpgradeButton
 local function triggerUpgradeViaUI(unitName, unitPos)
     local upgBtn, inspect = getUpgradeButton()
     if not upgBtn then
@@ -585,14 +592,12 @@ local function triggerUpgradeViaUI(unitName, unitPos)
 
     local troop = findTroopByPos(unitName, unitPos)
     if troop then
-        -- 1. Kích hoạt ClickDetector / ProximityPrompt nếu unit có sẵn
         local cd = troop:FindFirstChildWhichIsA("ClickDetector", true)
         if cd and fireclickdetector then
             pcall(fireclickdetector, cd)
             task.wait(0.15)
         end
 
-        -- 2. Nếu InspectMenu đang đóng hoặc đang chọn con khác, giả lập chạm lên đầu unit trên màn hình
         if inspect and not inspect.Visible then
             local cam = workspace.CurrentCamera
             if cam then
@@ -610,13 +615,11 @@ local function triggerUpgradeViaUI(unitName, unitPos)
         end
     end
 
-    -- 3. Kích hoạt trực tiếp sự kiện bấm của UpgradeButton
     if firesignal then
         pcall(firesignal, upgBtn.Activated)
         pcall(firesignal, upgBtn.MouseButton1Click)
         pcall(firesignal, upgBtn.MouseButton1Down)
     else
-        -- Dự phòng dùng VirtualInputManager bấm đúng tâm nút UpgradeButton
         local absPos = upgBtn.AbsolutePosition
         local absSize = upgBtn.AbsoluteSize
         local cx = absPos.X + absSize.X * 0.5
@@ -632,7 +635,7 @@ local function triggerUpgradeViaUI(unitName, unitPos)
 end
 
 -- =========================================================================
--- KẾT NỐI DATAREMOTE (GHI ĐẶT UNIT) + LẮNG NGHE NÚT UPGRADE UI (GHI NÂNG CẤP)
+-- KẾT NỐI DATAREMOTE (Y HỆT V3) + NÚT UPGRADE UI
 -- =========================================================================
 local container = ReplicatedStorage:FindFirstChild("NetworkingContainer")
 local DataRemote = (container and container:FindFirstChild("DataRemote"))
@@ -654,7 +657,28 @@ local function clonePacket(t)
     return copy
 end
 
-local function recordPlacePacketAsync(pkt, moneyBefore)
+-- Lắng nghe cập nhật tiền từ Server giống hệt v3 (dự phòng khi UI tiền chưa hiện)
+if DataRemote then
+    DataRemote.OnClientEvent:Connect(function(arg1)
+        if type(arg1) ~= "table" then return end
+        local function scanForCash(tbl, depth)
+            if depth > 4 or type(tbl) ~= "table" then return end
+            for k, v in pairs(tbl) do
+                if type(k) == "string" then
+                    local kl = k:lower()
+                    if (kl == "cash" or kl == "money" or kl == "coins" or kl == "gold") and type(v) == "number" then
+                        serverTrackedMoney = v
+                    end
+                elseif type(v) == "table" then
+                    scanForCash(v, depth + 1)
+                end
+            end
+        end
+        scanForCash(arg1, 1)
+    end)
+end
+
+local function recordPacketAsync(pkt, moneyBefore)
     local cmd = pkt[1]
     local p2 = pkt[2]
     if type(cmd) ~= "string" then return end
@@ -662,7 +686,7 @@ local function recordPlacePacketAsync(pkt, moneyBefore)
     -- Chỉ ghi lệnh đặt quân (cmd == P .. "e") và chọn độ khó (cmd == P .. "}")
     if cmd ~= P .. "e" and cmd ~= P .. "}" then return end
 
-    task.wait(0.3)
+    task.wait(0.35)
     local moneyAfter = getCurrentMoney() or moneyBefore
     local spent = math.max(0, moneyBefore - moneyAfter)
 
@@ -689,7 +713,6 @@ local function recordPlacePacketAsync(pkt, moneyBefore)
     addLog(string.format("[Ghi #%d] %s | Cần: $%d", #macroSteps, stepLabel, requiredMoney), Color3.fromRGB(250, 195, 85))
 end
 
--- Hook DataRemote để bắt lệnh đặt unit (giữ nguyên cơ chế v3 đã hoạt động ổn định)
 local hookInstalled = false
 if DataRemote then
     local lastHookTime = 0
@@ -713,7 +736,7 @@ if DataRemote then
         if #packets > 0 then
             local moneyBefore = lastKnownMoney or 0
             for _, pkt in ipairs(packets) do
-                task.spawn(recordPlacePacketAsync, pkt, moneyBefore)
+                task.spawn(recordPacketAsync, pkt, moneyBefore)
             end
         end
     end
@@ -765,7 +788,6 @@ local function hookUpgradeButtonUI(btn)
         local moneyBefore = getCurrentMoney() or lastKnownMoney or 0
         local uiCost = readInspectUpgradeCost()
 
-        -- Xác định unit đang được nâng cấp (ưu tiên unit vừa chạm, hoặc unit mới nhất trong Workspace.Troops)
         local troop = selectedTroopModel
         if not troop or not troop.Parent then
             local tf = getTroopsFolder()
@@ -779,7 +801,7 @@ local function hookUpgradeButtonUI(btn)
         local uPos = troop and troop:GetPivot().Position or Vector3.new(0, 0, 0)
 
         task.spawn(function()
-            task.wait(0.3)
+            task.wait(0.35)
             local moneyAfter = getCurrentMoney() or moneyBefore
             local spent = math.max(0, moneyBefore - moneyAfter)
             local requiredMoney = (spent > 0) and spent or (uiCost or moneyBefore)
@@ -798,7 +820,6 @@ local function hookUpgradeButtonUI(btn)
     end)
 end
 
--- Gắn sự kiện ngay nếu InspectMenu đã có sẵn, hoặc tự động gắn khi vào trận
 task.spawn(function()
     while ScreenGui.Parent do
         local upgBtn = getUpgradeButton()
@@ -810,8 +831,28 @@ task.spawn(function()
 end)
 
 -- =========================================================================
--- LUỒNG PHÁT MACRO CHỜ ĐỦ TIỀN (HỖ TRỢ CẢ ĐẶT UNIT & NÂNG CẤP QUA UI)
+-- LUỒNG PHÁT MACRO V3 ENGINE: KIỂM TRA TIỀN + XÁC NHẬN ĐẶT THÀNH CÔNG (RETRY)
 -- =========================================================================
+local function waitForEnoughMoney(need, idx, label)
+    if need <= 0 then return true end
+    setStatus(string.format("Bước %d/%d: Chờ đủ $%d...", idx, #macroSteps, need), Color3.fromRGB(245, 195, 80))
+    NextStepStat.Text = string.format("Kế tiếp: %s (Cần $%d)", label, need)
+
+    while not STATE.StopRequested do
+        local curMoney = getCurrentMoney()
+        if curMoney and curMoney >= need then
+            -- Đợi thêm 0.15s cho server đồng bộ số dư rồi kiểm tra lại lần nữa
+            task.wait(0.15)
+            local recheck = getCurrentMoney()
+            if recheck and recheck >= need then
+                return true
+            end
+        end
+        task.wait(0.2)
+    end
+    return false
+end
+
 local function playMacro()
     if STATE.Playing then
         STATE.StopRequested = true
@@ -834,17 +875,8 @@ local function playMacro()
         if STATE.StopRequested then break end
 
         local need = step.cost or 0
-        if need > 0 then
-            setStatus(string.format("Bước %d/%d: Chờ đủ $%d...", idx, #macroSteps, need), Color3.fromRGB(245, 195, 80))
-            NextStepStat.Text = string.format("Kế tiếp: %s (Cần $%d)", step.label, need)
-
-            while not STATE.StopRequested do
-                local curMoney = getCurrentMoney()
-                if curMoney and curMoney >= need then
-                    break
-                end
-                task.wait(0.2)
-            end
+        if not waitForEnoughMoney(need, idx, step.label) then
+            break
         end
 
         if STATE.StopRequested then break end
@@ -854,11 +886,34 @@ local function playMacro()
         if step.type == "ui_upgrade" then
             triggerUpgradeViaUI(step.unitName, step.unitPos)
         elseif step.args then
-            sendPacket(step.args)
+            local isPlaceCmd = (step.args[1] == P .. "e")
+            if isPlaceCmd then
+                -- Gửi lệnh đặt quân và tự thử lại nếu tiền vừa trừ chưa kịp đồng bộ
+                local placed = false
+                for attempt = 1, 5 do
+                    if STATE.StopRequested then break end
+                    waitForEnoughMoney(need, idx, step.label)
+                    local beforeCount = countTroopsOnField()
+                    local beforeMoney = getCurrentMoney() or 0
+                    sendPacket(step.args)
+                    task.wait(0.45)
+                    local afterCount = countTroopsOnField()
+                    local afterMoney = getCurrentMoney() or beforeMoney
+                    if afterCount > beforeCount or (beforeMoney - afterMoney) >= (need * 0.5) then
+                        placed = true
+                        break
+                    end
+                end
+                if not placed and not STATE.StopRequested then
+                    addLog(string.format("Cảnh báo: Bước %d (%s) chưa xác nhận được unit!", idx, step.label), Color3.fromRGB(245, 180, 80))
+                end
+            else
+                sendPacket(step.args)
+            end
         end
 
         addLog(string.format("[Phát %d/%d] %s", idx, #macroSteps, step.label), Color3.fromRGB(130, 195, 255))
-        task.wait(0.65)
+        task.wait(0.5)
     end
 
     STATE.Playing = false
@@ -977,4 +1032,4 @@ end)
 
 loadMacroFromDisk()
 updateMacroStat()
-addLog("TD Macro Hub v4 sẵn sàng! (Đặt Packet + Nâng cấp UI)", Color3.fromRGB(115, 220, 145))
+addLog("TD Macro Hub v4.1 sẵn sàng! (v3 Money Check + Retry)", Color3.fromRGB(115, 220, 145))
