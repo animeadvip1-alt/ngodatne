@@ -5,7 +5,6 @@ local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-local P = string.char(0xE2, 0x81, 0x82) -- Tiền tố MultiboxFramework (\xE2\x81\x82)
 
 local STATE = {
     Logging = true,
@@ -225,7 +224,7 @@ local function appendLogEntry(rawText, color)
 end
 
 -- =========================================================================
--- HÀM SAO CHÉP SÂU & TUẦN TỰ HÓA DỮ LIỆU AN TOÀN (KHÔNG CHẶN LUỒNG GAME)
+-- HÀM SAO CHÉP SÂU & TUẦN TỰ HÓA DỮ LIỆU
 -- =========================================================================
 local function deepClone(val, depth)
     depth = depth or 0
@@ -241,7 +240,6 @@ local function deepClone(val, depth)
 end
 
 local function formatByteString(str)
-    -- Hiển thị rõ ký tự điều khiển / UTF-8 đặc biệt như \xE2\x81\x82
     local res = str:gsub("[\0-\31\127-\255]", function(c)
         return string.format("\\x%02X", string.byte(c))
     end)
@@ -287,7 +285,6 @@ local function isSpamPacket(remoteName, clonedArgs)
     if n:find("mouse") or n:find("camera") or n:find("look") or n:find("ping") or n:find("analytics") then
         return true
     end
-    -- Lọc gói ping 16-byte của MultiboxFramework
     local first = clonedArgs[1]
     if type(first) == "table" then
         local inner = (type(first[1]) == "table") and first[1] or first
@@ -317,23 +314,24 @@ local function processCapturedCallAsync(remoteFullName, methodName, clonedArgs)
 end
 
 -- =========================================================================
--- HOOK AN TOÀN TỪ V3: SAO CHÉP TỨC THỜI & ĐẨY SANG LUỒNG ĐỘC LẬP
+-- HOOK Y HỆT TDMACROHUB_V3: CHỈ HOOK TRÊN DATAREMOTE & CÁC REMOTE CỤ THỂ
 -- =========================================================================
-local hookOk = false
+local container = ReplicatedStorage:FindFirstChild("NetworkingContainer")
+local DataRemote = (container and container:FindFirstChild("DataRemote"))
+    or ReplicatedStorage:FindFirstChild("DataRemote", true)
+
+local hookedRemotes = {}
 local lastDedupeKey = ""
 local lastDedupeTime = 0
 
-local function handleRemoteIntercept(remoteObj, methodName, rawArgs)
+local function onRemoteCalled(remoteObj, methodName, firstArg, ...)
     if not STATE.Logging then return end
-    if typeof(remoteObj) ~= "Instance" then return end
-
     local fullName = remoteObj:GetFullName()
-    local cloned = deepClone(rawArgs)
+    local cloned = deepClone({firstArg, ...})
 
-    -- Chống ghi trùng trong vòng 25ms nếu cả __namecall và FireServer cùng kích hoạt
     local now = os.clock()
     local dedupeKey = fullName .. ":" .. methodName .. ":" .. tostring(#cloned)
-    if dedupeKey == lastDedupeKey and (now - lastDedupeTime) < 0.025 then
+    if dedupeKey == lastDedupeKey and (now - lastDedupeTime) < 0.03 then
         return
     end
     lastDedupeKey = dedupeKey
@@ -342,15 +340,27 @@ local function handleRemoteIntercept(remoteObj, methodName, rawArgs)
     task.spawn(processCapturedCallAsync, fullName, methodName, cloned)
 end
 
+-- Chỉ hook đúng các Remote trong NetworkingContainer / ReplicatedStorage (không hook Instance.new toàn cục gây vỡ raycast đặt unit)
+local targetRemotes = {}
+local searchRoot = container or ReplicatedStorage
+for _, obj in ipairs(searchRoot:GetDescendants()) do
+    if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+        targetRemotes[obj] = true
+    end
+end
+if DataRemote then
+    targetRemotes[DataRemote] = true
+end
+
+local hookOk = false
+
 if hookmetamethod and getnamecallmethod then
     local ok = pcall(function()
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
-            if (method == "FireServer" or method == "InvokeServer")
-                and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction") or self:IsA("UnreliableRemoteEvent")) then
-                local args = {...}
-                handleRemoteIntercept(self, method, args)
+            if targetRemotes[self] and (method == "FireServer" or method == "InvokeServer") then
+                onRemoteCalled(self, method, ...)
             end
             return oldNamecall(self, ...)
         end)
@@ -358,34 +368,37 @@ if hookmetamethod and getnamecallmethod then
     if ok then hookOk = true end
 end
 
-local sampleEvent = Instance.new("RemoteEvent")
-local sampleFunc = Instance.new("RemoteFunction")
-
+-- Bổ sung hookfunction riêng từng Remote mục tiêu giống hệt TDMacroHub_v3
 if hookfunction then
-    pcall(function()
-        local oldFire
-        oldFire = hookfunction(sampleEvent.FireServer, function(self, ...)
-            if typeof(self) == "Instance" and self:IsA("RemoteEvent") then
-                handleRemoteIntercept(self, "FireServer", {...})
+    for remoteObj, _ in pairs(targetRemotes) do
+        if not hookedRemotes[remoteObj] then
+            hookedRemotes[remoteObj] = true
+            if remoteObj:IsA("RemoteEvent") and remoteObj.FireServer then
+                pcall(function()
+                    local oldFire
+                    oldFire = hookfunction(remoteObj.FireServer, function(self, ...)
+                        if self == remoteObj then
+                            onRemoteCalled(self, "FireServer", ...)
+                        end
+                        return oldFire(self, ...)
+                    end)
+                    hookOk = true
+                end)
+            elseif remoteObj:IsA("RemoteFunction") and remoteObj.InvokeServer then
+                pcall(function()
+                    local oldInvoke
+                    oldInvoke = hookfunction(remoteObj.InvokeServer, function(self, ...)
+                        if self == remoteObj then
+                            onRemoteCalled(self, "InvokeServer", ...)
+                        end
+                        return oldInvoke(self, ...)
+                    end)
+                    hookOk = true
+                end)
             end
-            return oldFire(self, ...)
-        end)
-        hookOk = true
-    end)
-    pcall(function()
-        local oldInvoke
-        oldInvoke = hookfunction(sampleFunc.InvokeServer, function(self, ...)
-            if typeof(self) == "Instance" and self:IsA("RemoteFunction") then
-                handleRemoteIntercept(self, "InvokeServer", {...})
-            end
-            return oldInvoke(self, ...)
-        end)
-        hookOk = true
-    end)
+        end
+    end
 end
-
-sampleEvent:Destroy()
-sampleFunc:Destroy()
 
 -- =========================================================================
 -- SỰ KIỆN NÚT BẤM UI
@@ -433,4 +446,4 @@ CloseBtn.MouseButton1Click:Connect(function()
     ScreenGui:Destroy()
 end)
 
-appendLogEntry("ActionCobaltSpy Safe Hook sẵn sàng! Trạng thái Hook: " .. (hookOk and "OK" or "Lỗi"), Color3.fromRGB(115, 220, 145))
+appendLogEntry("ACS Safe Hook (v3 Engine) sẵn sàng! Hook: " .. (hookOk and "OK" or "Lỗi"), Color3.fromRGB(115, 220, 145))
