@@ -2,25 +2,17 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local P = string.char(0xE2, 0x81, 0x82) -- Tiền tố MultiboxFramework (\xE2\x81\x82)
 
--- Cấu hình mặc định
 local STATE = {
-    Paused = false,
-    LogUI = true,
-    LogWorld = true,
-    LogOut = true,
-    LogIn = false, -- Tắt mặc định để tránh spam, bật bằng nút trên UI khi cần
+    Logging = true,
     FilterSpam = true,
-    MaxLogs = 120,
 }
 
--- Bảng lưu lịch sử để copy
-local logEntries = {}
-local remoteCallTimes = {}
+local recordedLogs = {}
 
 -- Xóa UI cũ nếu chạy lại
 local guiParent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -45,67 +37,66 @@ end
 
 local function addStroke(obj, color, trans)
     local s = Instance.new("UIStroke")
-    s.Color = color or Color3.fromRGB(50, 55, 68)
-    s.Transparency = trans or 0.35
+    s.Color = color or Color3.fromRGB(48, 52, 62)
+    s.Transparency = trans or 0.4
     s.Thickness = 1
     s.Parent = obj
     return s
 end
 
--- Khung chính (310x430 tối ưu màn hình dọc/ngang điện thoại)
-local FULL_H = 430
+-- Khung chính tối ưu cho điện thoại (296x420)
+local FULL_HEIGHT = 420
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 310, 0, FULL_H)
-MainFrame.Position = UDim2.new(0.5, -155, 0.5, -math.floor(FULL_H / 2))
-MainFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+MainFrame.Size = UDim2.new(0, 296, 0, FULL_HEIGHT)
+MainFrame.Position = UDim2.new(0.5, -148, 0.5, -math.floor(FULL_HEIGHT / 2))
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
 MainFrame.BorderSizePixel = 0
 MainFrame.ClipsDescendants = true
 MainFrame.Parent = ScreenGui
 addCorner(MainFrame, 10)
-addStroke(MainFrame, Color3.fromRGB(60, 66, 82), 0.25)
+addStroke(MainFrame, Color3.fromRGB(55, 60, 72), 0.3)
 
 -- Header kéo thả
 local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 34)
-Header.BackgroundColor3 = Color3.fromRGB(23, 26, 34)
+Header.Size = UDim2.new(1, 0, 0, 36)
+Header.BackgroundColor3 = Color3.fromRGB(24, 27, 35)
 Header.BorderSizePixel = 0
 Header.Parent = MainFrame
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -74, 1, 0)
-Title.Position = UDim2.new(0, 10, 0, 0)
+Title.Size = UDim2.new(1, -76, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "Action + Remote Spy"
-Title.TextColor3 = Color3.fromRGB(235, 240, 248)
+Title.Text = "ActionCobaltSpy (Safe Hook)"
+Title.TextColor3 = Color3.fromRGB(235, 238, 245)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
 
 local MinBtn = Instance.new("TextButton")
-MinBtn.Size = UDim2.new(0, 24, 0, 24)
-MinBtn.Position = UDim2.new(1, -56, 0, 5)
-MinBtn.BackgroundColor3 = Color3.fromRGB(35, 40, 52)
+MinBtn.Size = UDim2.new(0, 26, 0, 26)
+MinBtn.Position = UDim2.new(1, -60, 0, 5)
+MinBtn.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
 MinBtn.Text = "-"
-MinBtn.TextColor3 = Color3.fromRGB(215, 220, 230)
+MinBtn.TextColor3 = Color3.fromRGB(210, 215, 225)
 MinBtn.Font = Enum.Font.GothamBold
-MinBtn.TextSize = 14
+MinBtn.TextSize = 15
 MinBtn.Parent = Header
 addCorner(MinBtn, 6)
 
 local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 24, 0, 24)
-CloseBtn.Position = UDim2.new(1, -28, 0, 5)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(52, 30, 35)
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -30, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(48, 30, 34)
 CloseBtn.Text = "×"
-CloseBtn.TextColor3 = Color3.fromRGB(245, 110, 115)
+CloseBtn.TextColor3 = Color3.fromRGB(240, 110, 115)
 CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 14
+CloseBtn.TextSize = 15
 CloseBtn.Parent = Header
 addCorner(CloseBtn, 6)
 
--- Kéo thả cảm ứng & chuột
 do
     local dragging, dragStart, startPos
     Header.InputBegan:Connect(function(input)
@@ -129,184 +120,160 @@ do
 end
 
 local Body = Instance.new("Frame")
-Body.Size = UDim2.new(1, -16, 1, -40)
-Body.Position = UDim2.new(0, 8, 0, 38)
+Body.Size = UDim2.new(1, -20, 1, -46)
+Body.Position = UDim2.new(0, 10, 0, 40)
 Body.BackgroundTransparency = 1
 Body.Parent = MainFrame
 
--- Hàng 1: Các nút bật/tắt bộ lọc cảm ứng
-local FilterBar = Instance.new("Frame")
-FilterBar.Size = UDim2.new(1, 0, 0, 28)
-FilterBar.BackgroundTransparency = 1
-FilterBar.Parent = Body
+-- Hàng 1: Nút Bật/Tắt Ghi & Lọc Ping/Spam
+local ToggleLogBtn = Instance.new("TextButton")
+ToggleLogBtn.Size = UDim2.new(0.5, -3, 0, 32)
+ToggleLogBtn.Position = UDim2.new(0, 0, 0, 0)
+ToggleLogBtn.BackgroundColor3 = Color3.fromRGB(36, 138, 92)
+ToggleLogBtn.Text = "● Đang Bắt Log"
+ToggleLogBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleLogBtn.Font = Enum.Font.GothamBold
+ToggleLogBtn.TextSize = 11
+ToggleLogBtn.Parent = Body
+addCorner(ToggleLogBtn, 7)
 
-local function makeFilterBtn(text, xScale, wScale, initialState, onToggle)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(wScale, -3, 1, 0)
-    btn.Position = UDim2.new(xScale, 1, 0, 0)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 10
-    btn.Text = text
-    btn.Parent = FilterBar
-    addCorner(btn, 6)
+local FilterBtn = Instance.new("TextButton")
+FilterBtn.Size = UDim2.new(0.5, -3, 0, 32)
+FilterBtn.Position = UDim2.new(0.5, 3, 0, 0)
+FilterBtn.BackgroundColor3 = Color3.fromRGB(35, 95, 180)
+FilterBtn.Text = "Lọc Ping: BẬT"
+FilterBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+FilterBtn.Font = Enum.Font.GothamBold
+FilterBtn.TextSize = 11
+FilterBtn.Parent = Body
+addCorner(FilterBtn, 7)
 
-    local active = initialState
-    local function refresh()
-        btn.BackgroundColor3 = active and Color3.fromRGB(40, 115, 220) or Color3.fromRGB(30, 34, 44)
-        btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(150, 158, 175)
-    end
-    refresh()
-
-    btn.MouseButton1Click:Connect(function()
-        active = not active
-        refresh()
-        onToggle(active)
-    end)
-    return btn
-end
-
-makeFilterBtn("UI Click", 0.00, 0.25, STATE.LogUI, function(v) STATE.LogUI = v end)
-makeFilterBtn("Gửi (Out)", 0.25, 0.25, STATE.LogOut, function(v) STATE.LogOut = v end)
-makeFilterBtn("Nhận (In)", 0.50, 0.25, STATE.LogIn, function(v) STATE.LogIn = v end)
-makeFilterBtn("Lọc Ping", 0.75, 0.25, STATE.FilterSpam, function(v) STATE.FilterSpam = v end)
-
--- Hàng 2: Nút điều khiển (Tạm dừng, Copy tất cả, Xóa)
-local ActionBar = Instance.new("Frame")
-ActionBar.Size = UDim2.new(1, 0, 0, 28)
-ActionBar.Position = UDim2.new(0, 0, 0, 33)
-ActionBar.BackgroundTransparency = 1
-ActionBar.Parent = Body
-
-local PauseBtn = Instance.new("TextButton")
-PauseBtn.Size = UDim2.new(0.32, -2, 1, 0)
-PauseBtn.Position = UDim2.new(0, 0, 0, 0)
-PauseBtn.BackgroundColor3 = Color3.fromRGB(38, 135, 88)
-PauseBtn.Text = "Đang ghi"
-PauseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-PauseBtn.Font = Enum.Font.GothamBold
-PauseBtn.TextSize = 11
-PauseBtn.Parent = ActionBar
-addCorner(PauseBtn, 6)
-
+-- Hàng 2: Copy Toàn Bộ Log & Xóa Log
 local CopyAllBtn = Instance.new("TextButton")
-CopyAllBtn.Size = UDim2.new(0.42, -2, 1, 0)
-CopyAllBtn.Position = UDim2.new(0.32, 2, 0, 0)
-CopyAllBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 68)
-CopyAllBtn.Text = "Copy toàn bộ"
-CopyAllBtn.TextColor3 = Color3.fromRGB(225, 232, 245)
+CopyAllBtn.Size = UDim2.new(0.65, -3, 0, 30)
+CopyAllBtn.Position = UDim2.new(0, 0, 0, 38)
+CopyAllBtn.BackgroundColor3 = Color3.fromRGB(40, 125, 235)
+CopyAllBtn.Text = "Copy Toàn Bộ Log (0)"
+CopyAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 CopyAllBtn.Font = Enum.Font.GothamBold
 CopyAllBtn.TextSize = 11
-CopyAllBtn.Parent = ActionBar
-addCorner(CopyAllBtn, 6)
+CopyAllBtn.Parent = Body
+addCorner(CopyAllBtn, 7)
 
 local ClearBtn = Instance.new("TextButton")
-ClearBtn.Size = UDim2.new(0.26, 0, 1, 0)
-ClearBtn.Position = UDim2.new(0.74, 2, 0, 0)
-ClearBtn.BackgroundColor3 = Color3.fromRGB(145, 50, 56)
-ClearBtn.Text = "Xóa"
-ClearBtn.TextColor3 = Color3.fromRGB(255, 235, 235)
+ClearBtn.Size = UDim2.new(0.35, -3, 0, 30)
+ClearBtn.Position = UDim2.new(0.65, 3, 0, 38)
+ClearBtn.BackgroundColor3 = Color3.fromRGB(48, 52, 66)
+ClearBtn.Text = "Xóa Log"
+ClearBtn.TextColor3 = Color3.fromRGB(220, 226, 238)
 ClearBtn.Font = Enum.Font.GothamBold
 ClearBtn.TextSize = 11
-ClearBtn.Parent = ActionBar
-addCorner(ClearBtn, 6)
+ClearBtn.Parent = Body
+addCorner(ClearBtn, 7)
 
--- Thanh gợi ý chạm để copy
-local HintLabel = Instance.new("TextLabel")
-HintLabel.Size = UDim2.new(1, 0, 0, 18)
-HintLabel.Position = UDim2.new(0, 0, 0, 65)
-HintLabel.BackgroundTransparency = 1
-HintLabel.Text = "Chạm vào bất kỳ dòng log nào bên dưới để copy lệnh đó"
-HintLabel.TextColor3 = Color3.fromRGB(145, 155, 175)
-HintLabel.Font = Enum.Font.Gotham
-HintLabel.TextSize = 10
-HintLabel.TextXAlignment = Enum.TextXAlignment.Left
-HintLabel.Parent = Body
+-- Khung hiển thị Log
+local LogFrame = Instance.new("ScrollingFrame")
+LogFrame.Size = UDim2.new(1, 0, 1, -76)
+LogFrame.Position = UDim2.new(0, 0, 0, 76)
+LogFrame.BackgroundColor3 = Color3.fromRGB(14, 16, 21)
+LogFrame.BorderSizePixel = 0
+LogFrame.ScrollBarThickness = 3
+LogFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+LogFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+LogFrame.Parent = Body
+addCorner(LogFrame, 8)
+addStroke(LogFrame)
 
--- Khung cuộn danh sách hoạt động
-local LogScroll = Instance.new("ScrollingFrame")
-LogScroll.Size = UDim2.new(1, 0, 1, -86)
-LogScroll.Position = UDim2.new(0, 0, 0, 86)
-LogScroll.BackgroundColor3 = Color3.fromRGB(12, 14, 19)
-LogScroll.BorderSizePixel = 0
-LogScroll.ScrollBarThickness = 3
-LogScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-LogScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-LogScroll.Parent = Body
-addCorner(LogScroll, 8)
-addStroke(LogScroll)
+local LogLayout = Instance.new("UIListLayout")
+LogLayout.Padding = UDim.new(0, 5)
+LogLayout.SortOrder = Enum.SortOrder.LayoutOrder
+LogLayout.Parent = LogFrame
 
-local ListLayout = Instance.new("UIListLayout")
-ListLayout.Padding = UDim.new(0, 4)
-ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-ListLayout.Parent = LogScroll
+local LogPad = Instance.new("UIPadding")
+LogPad.PaddingTop = UDim.new(0, 6)
+LogPad.PaddingBottom = UDim.new(0, 6)
+LogPad.PaddingLeft = UDim.new(0, 8)
+LogPad.PaddingRight = UDim.new(0, 8)
+LogPad.Parent = LogFrame
 
-local ListPad = Instance.new("UIPadding")
-ListPad.PaddingTop = UDim.new(0, 5)
-ListPad.PaddingBottom = UDim.new(0, 5)
-ListPad.PaddingLeft = UDim.new(0, 6)
-ListPad.PaddingRight = UDim.new(0, 6)
-ListPad.Parent = LogScroll
-
--- Hàm chuyển đổi dữ liệu sang chuỗi Lua sạch (xử lý được byte ẩn như \xE2\x81\x82)
-local function escapeLuaString(str)
-    local out = {'"'}
-    for i = 1, #str do
-        local b = string.byte(str, i)
-        if b == 34 then
-            table.insert(out, '\\"')
-        elseif b == 92 then
-            table.insert(out, '\\\\')
-        elseif b == 10 then
-            table.insert(out, '\\n')
-        elseif b == 13 then
-            table.insert(out, '\\r')
-        elseif b < 32 or b >= 127 then
-            table.insert(out, string.format("\\x%02X", b))
-        else
-            table.insert(out, string.char(b))
-        end
-    end
-    table.insert(out, '"')
-    return table.concat(out)
+local logOrder = 0
+local function updateCopyBtn()
+    CopyAllBtn.Text = string.format("Copy Toàn Bộ Log (%d)", #recordedLogs)
 end
 
-local function serialize(val, depth)
+local function appendLogEntry(rawText, color)
+    table.insert(recordedLogs, rawText)
+    updateCopyBtn()
+
+    logOrder += 1
+    local item = Instance.new("TextLabel")
+    item.LayoutOrder = logOrder
+    item.Size = UDim2.new(1, 0, 0, 0)
+    item.AutomaticSize = Enum.AutomaticSize.Y
+    item.BackgroundTransparency = 1
+    item.Text = rawText
+    item.TextColor3 = color or Color3.fromRGB(205, 212, 224)
+    item.Font = Enum.Font.Code
+    item.TextSize = 10
+    item.TextWrapped = true
+    item.TextXAlignment = Enum.TextXAlignment.Left
+    item.Parent = LogFrame
+
+    task.defer(function()
+        LogFrame.CanvasPosition = Vector2.new(0, math.huge)
+    end)
+end
+
+-- =========================================================================
+-- HÀM SAO CHÉP SÂU & TUẦN TỰ HÓA DỮ LIỆU AN TOÀN (KHÔNG CHẶN LUỒNG GAME)
+-- =========================================================================
+local function deepClone(val, depth)
     depth = depth or 0
+    if depth > 6 then return "[MaxDepth]" end
+    if type(val) ~= "table" then
+        return val
+    end
+    local out = {}
+    for k, v in pairs(val) do
+        out[deepClone(k, depth + 1)] = deepClone(v, depth + 1)
+    end
+    return out
+end
+
+local function formatByteString(str)
+    -- Hiển thị rõ ký tự điều khiển / UTF-8 đặc biệt như \xE2\x81\x82
+    local res = str:gsub("[\0-\31\127-\255]", function(c)
+        return string.format("\\x%02X", string.byte(c))
+    end)
+    return '"' .. res .. '"'
+end
+
+local function serializeValue(val, depth)
+    depth = depth or 0
+    if depth > 5 then return "{...}" end
     local t = typeof(val)
     if t == "string" then
-        return escapeLuaString(val)
-    elseif t == "number" then
-        if val % 1 == 0 then
-            return tostring(val)
-        end
-        return string.format("%.2f", val)
-    elseif t == "boolean" then
+        return formatByteString(val)
+    elseif t == "number" or t == "boolean" or t == "nil" then
         return tostring(val)
-    elseif t == "nil" then
-        return "nil"
     elseif t == "Vector3" then
-        return string.format("Vector3.new(%.1f, %.1f, %.1f)", val.X, val.Y, val.Z)
-    elseif t == "Vector2" then
-        return string.format("Vector2.new(%.1f, %.1f)", val.X, val.Y)
+        return string.format("Vector3.new(%.2f, %.2f, %.2f)", val.X, val.Y, val.Z)
     elseif t == "CFrame" then
         local p = val.Position
-        return string.format("CFrame.new(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
+        return string.format("CFrame.new(%.2f, %.2f, %.2f)", p.X, p.Y, p.Z)
     elseif t == "Instance" then
-        return val:GetFullName()
+        return string.format("Instance<%s>(%s)", val.ClassName, val:GetFullName())
     elseif t == "table" then
-        if depth >= 2 then
-            return "{...}"
-        end
         local parts = {}
         local count = 0
         for k, v in pairs(val) do
             count += 1
-            if count > 12 then
+            if count > 25 then
                 table.insert(parts, "...")
                 break
             end
-            local keyStr = (type(k) == "number") and "" or ("[" .. serialize(k, depth + 1) .. "] = ")
-            table.insert(parts, keyStr .. serialize(v, depth + 1))
+            local keyStr = (type(k) == "number") and "" or ("[" .. serializeValue(k, depth + 1) .. "] = ")
+            table.insert(parts, keyStr .. serializeValue(v, depth + 1))
         end
         return "{" .. table.concat(parts, ", ") .. "}"
     else
@@ -314,239 +281,143 @@ local function serialize(val, depth)
     end
 end
 
-local function getCharPosStr()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return "?" end
-    local p = hrp.Position
-    return string.format("(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
-end
-
-local function copyText(str, label)
-    local clip = setclipboard or toclipboard
-    if clip then
-        clip(str)
-        HintLabel.Text = "Đã copy: " .. (label or "dữ liệu vào bộ nhớ tạm")
-        HintLabel.TextColor3 = Color3.fromRGB(115, 225, 150)
-    else
-        HintLabel.Text = "Executor không hỗ trợ copy tự động"
-        HintLabel.TextColor3 = Color3.fromRGB(245, 110, 115)
-    end
-end
-
--- Thêm thẻ log vào giao diện
-local entryOrder = 0
-local function pushLog(tag, summary, fullCopyText, tagColor)
-    if STATE.Paused then return end
-    entryOrder += 1
-
-    local timeStr = os.date("%H:%M:%S")
-    local record = string.format("[%s] [%s] %s", timeStr, tag, fullCopyText)
-    table.insert(logEntries, record)
-
-    -- Xóa bớt log cũ nếu quá giới hạn để tránh lag điện thoại
-    if #logEntries > STATE.MaxLogs then
-        table.remove(logEntries, 1)
-        local children = LogScroll:GetChildren()
-        for _, child in ipairs(children) do
-            if child:IsA("TextButton") then
-                child:Destroy()
-                break
-            end
-        end
-    end
-
-    local card = Instance.new("TextButton")
-    card.LayoutOrder = entryOrder
-    card.Size = UDim2.new(1, 0, 0, 0)
-    card.AutomaticSize = Enum.AutomaticSize.Y
-    card.BackgroundColor3 = Color3.fromRGB(21, 24, 32)
-    card.AutoButtonColor = true
-    card.Text = ""
-    card.Parent = LogScroll
-    addCorner(card, 6)
-
-    local pad = Instance.new("UIPadding")
-    pad.PaddingTop = UDim.new(0, 5)
-    pad.PaddingBottom = UDim.new(0, 5)
-    pad.PaddingLeft = UDim.new(0, 7)
-    pad.PaddingRight = UDim.new(0, 7)
-    pad.Parent = card
-
-    local txt = Instance.new("TextLabel")
-    txt.Size = UDim2.new(1, 0, 0, 0)
-    txt.AutomaticSize = Enum.AutomaticSize.Y
-    txt.BackgroundTransparency = 1
-    txt.RichText = true
-    txt.Font = Enum.Font.Code
-    txt.TextSize = 10
-    txt.TextWrapped = true
-    txt.TextXAlignment = Enum.TextXAlignment.Left
-    txt.TextColor3 = Color3.fromRGB(215, 222, 235)
-
-    local hex = string.format("#%02X%02X%02X",
-        math.floor(tagColor.R * 255),
-        math.floor(tagColor.G * 255),
-        math.floor(tagColor.B * 255)
-    )
-    local safeSummary = summary:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
-    txt.Text = string.format('<font color="%s"><b>[%s %s]</b></font> %s', hex, timeStr, tag, safeSummary)
-    txt.Parent = card
-
-    card.MouseButton1Click:Connect(function()
-        copyText(fullCopyText, tag)
-    end)
-
-    task.defer(function()
-        LogScroll.CanvasPosition = Vector2.new(0, math.huge)
-    end)
-end
-
--- 1. THEO DÕI HOẠT ĐỘNG NGƯỜI CHƠI (UI Clicks, Touch, Prompts)
-local hookedButtons = setmetatable({}, {__mode = "k"})
-
-local function hookGuiButton(btn)
-    if hookedButtons[btn] or btn:IsDescendantOf(ScreenGui) then return end
-    hookedButtons[btn] = true
-
-    btn.Activated:Connect(function()
-        if not STATE.LogUI or STATE.Paused then return end
-        local label = ""
-        if btn:IsA("TextButton") and btn.Text ~= "" then
-            label = ' ("' .. btn.Text:gsub("\n", " ") .. '")'
-        else
-            local subText = btn:FindFirstChildWhichIsA("TextLabel", true)
-            if subText and subText.Text ~= "" then
-                label = ' ("' .. subText.Text:gsub("\n", " ") .. '")'
-            end
-        end
-
-        local path = btn:GetFullName():gsub("^Players%.[^%.]+%.PlayerGui%.", "PlayerGui.")
-        local pos = getCharPosStr()
-        local summary = string.format("Bấm nút: %s%s | Đứng tại %s", btn.Name, label, pos)
-        local copyData = string.format("-- UI Click: %s%s\n-- Path: %s\n-- PlayerPos: %s", btn.Name, label, path, pos)
-        pushLog("UI", summary, copyData, Color3.fromRGB(250, 195, 85))
-    end)
-end
-
-for _, obj in ipairs(PlayerGui:GetDescendants()) do
-    if obj:IsA("GuiButton") then
-        hookGuiButton(obj)
-    end
-end
-PlayerGui.DescendantAdded:Connect(function(obj)
-    if obj:IsA("GuiButton") then
-        hookGuiButton(obj)
-    end
-end)
-
--- Theo dõi tương tác ProximityPrompt & ClickDetector
-ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
-    if player ~= LocalPlayer or not STATE.LogWorld or STATE.Paused then return end
-    local objName = prompt.Parent and prompt.Parent.Name or prompt.Name
-    local pos = getCharPosStr()
-    local summary = string.format("Tương tác Prompt: %s (%s) tại %s", objName, prompt.ActionText, pos)
-    pushLog("WORLD", summary, summary, Color3.fromRGB(185, 135, 255))
-end)
-
--- 2. THEO DÕI REMOTE (GIỐNG COBALT)
-local function isSpamPacket(remote, args)
+local function isSpamPacket(remoteName, clonedArgs)
     if not STATE.FilterSpam then return false end
-    -- Lọc gói ping/heartbeat 16-byte gửi định kỳ của MultiboxFramework
-    if #args == 1 and type(args[1]) == "table" and #args[1] == 2 and type(args[1][2]) == "string" and #args[1][2] == 16 then
+    local n = remoteName:lower()
+    if n:find("mouse") or n:find("camera") or n:find("look") or n:find("ping") or n:find("analytics") then
         return true
     end
-    if #args == 2 and type(args[2]) == "string" and #args[2] == 16 then
-        return true
-    end
-    -- Lọc remote gửi quá nhanh (> 5 lần/giây cùng 1 remote)
-    local now = os.clock()
-    local last = remoteCallTimes[remote]
-    remoteCallTimes[remote] = now
-    if last and (now - last) < 0.15 then
-        return true
+    -- Lọc gói ping 16-byte của MultiboxFramework
+    local first = clonedArgs[1]
+    if type(first) == "table" then
+        local inner = (type(first[1]) == "table") and first[1] or first
+        if type(inner) == "table" and #inner == 2 and type(inner[2]) == "string" and #inner[2] == 16 then
+            return true
+        end
     end
     return false
 end
 
+local function processCapturedCallAsync(remoteFullName, methodName, clonedArgs)
+    if isSpamPacket(remoteFullName, clonedArgs) then return end
+
+    local argStrings = {}
+    for i = 1, #clonedArgs do
+        table.insert(argStrings, serializeValue(clonedArgs[i]))
+    end
+
+    local line = string.format("[%s] %s:%s(%s)",
+        os.date("%H:%M:%S"),
+        remoteFullName,
+        methodName,
+        table.concat(argStrings, ", ")
+    )
+    local isDataRemote = remoteFullName:find("DataRemote") ~= nil
+    appendLogEntry(line, isDataRemote and Color3.fromRGB(250, 200, 90) or Color3.fromRGB(135, 200, 255))
+end
+
+-- =========================================================================
+-- HOOK AN TOÀN TỪ V3: SAO CHÉP TỨC THỜI & ĐẨY SANG LUỒNG ĐỘC LẬP
+-- =========================================================================
+local hookOk = false
+local lastDedupeKey = ""
+local lastDedupeTime = 0
+
+local function handleRemoteIntercept(remoteObj, methodName, rawArgs)
+    if not STATE.Logging then return end
+    if typeof(remoteObj) ~= "Instance" then return end
+
+    local fullName = remoteObj:GetFullName()
+    local cloned = deepClone(rawArgs)
+
+    -- Chống ghi trùng trong vòng 25ms nếu cả __namecall và FireServer cùng kích hoạt
+    local now = os.clock()
+    local dedupeKey = fullName .. ":" .. methodName .. ":" .. tostring(#cloned)
+    if dedupeKey == lastDedupeKey and (now - lastDedupeTime) < 0.025 then
+        return
+    end
+    lastDedupeKey = dedupeKey
+    lastDedupeTime = now
+
+    task.spawn(processCapturedCallAsync, fullName, methodName, cloned)
+end
+
 if hookmetamethod and getnamecallmethod then
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-        local method = getnamecallmethod()
-        if STATE.LogOut and not STATE.Paused and (method == "FireServer" or method == "InvokeServer") then
-            if typeof(self) == "Instance" and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction") or self:IsA("UnreliableRemoteEvent")) then
+    local ok = pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if (method == "FireServer" or method == "InvokeServer")
+                and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction") or self:IsA("UnreliableRemoteEvent")) then
                 local args = {...}
-                if not isSpamPacket(self, args) then
-                    local argStrings = {}
-                    for _, v in ipairs(args) do
-                        table.insert(argStrings, serialize(v, 0))
-                    end
-                    local joinedArgs = table.concat(argStrings, ", ")
-                    local path = self:GetFullName()
-                    local sourceTag = checkcaller() and "SCRIPT" or "OUT"
-                    local summary = string.format("%s:%s(%s)", self.Name, method, joinedArgs)
-                    local codeSnippet = string.format("game.%s:%s(%s)", path, method, joinedArgs)
-                    task.spawn(pushLog, sourceTag, summary, codeSnippet, Color3.fromRGB(95, 185, 255))
-                end
+                handleRemoteIntercept(self, method, args)
             end
-        end
-        return oldNamecall(self, ...)
+            return oldNamecall(self, ...)
+        end)
+    end)
+    if ok then hookOk = true end
+end
+
+local sampleEvent = Instance.new("RemoteEvent")
+local sampleFunc = Instance.new("RemoteFunction")
+
+if hookfunction then
+    pcall(function()
+        local oldFire
+        oldFire = hookfunction(sampleEvent.FireServer, function(self, ...)
+            if typeof(self) == "Instance" and self:IsA("RemoteEvent") then
+                handleRemoteIntercept(self, "FireServer", {...})
+            end
+            return oldFire(self, ...)
+        end)
+        hookOk = true
+    end)
+    pcall(function()
+        local oldInvoke
+        oldInvoke = hookfunction(sampleFunc.InvokeServer, function(self, ...)
+            if typeof(self) == "Instance" and self:IsA("RemoteFunction") then
+                handleRemoteIntercept(self, "InvokeServer", {...})
+            end
+            return oldInvoke(self, ...)
+        end)
+        hookOk = true
     end)
 end
 
--- Lắng nghe dữ liệu Server gửi về (Incoming)
-local hookedIncoming = setmetatable({}, {__mode = "k"})
-local function hookIncomingRemote(obj)
-    if hookedIncoming[obj] or not obj:IsA("RemoteEvent") then return end
-    hookedIncoming[obj] = true
-    obj.OnClientEvent:Connect(function(...)
-        if not STATE.LogIn or STATE.Paused then return end
-        local args = {...}
-        if isSpamPacket(obj, args) then return end
-        local argStrings = {}
-        for _, v in ipairs(args) do
-            table.insert(argStrings, serialize(v, 0))
-        end
-        local joined = table.concat(argStrings, ", ")
-        local summary = string.format("%s.OnClientEvent(%s)", obj.Name, joined)
-        pushLog("IN", summary, summary, Color3.fromRGB(115, 220, 145))
-    end)
-end
+sampleEvent:Destroy()
+sampleFunc:Destroy()
 
-for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-    if obj:IsA("RemoteEvent") then
-        hookIncomingRemote(obj)
-    end
-end
-ReplicatedStorage.DescendantAdded:Connect(function(obj)
-    if obj:IsA("RemoteEvent") then
-        hookIncomingRemote(obj)
-    end
+-- =========================================================================
+-- SỰ KIỆN NÚT BẤM UI
+-- =========================================================================
+ToggleLogBtn.MouseButton1Click:Connect(function()
+    STATE.Logging = not STATE.Logging
+    ToggleLogBtn.Text = STATE.Logging and "● Đang Bắt Log" or "⏸ Tạm Dừng Log"
+    ToggleLogBtn.BackgroundColor3 = STATE.Logging and Color3.fromRGB(36, 138, 92) or Color3.fromRGB(165, 95, 40)
 end)
 
--- Sự kiện các nút điều khiển
-PauseBtn.MouseButton1Click:Connect(function()
-    STATE.Paused = not STATE.Paused
-    PauseBtn.Text = STATE.Paused and "Đã dừng" or "Đang ghi"
-    PauseBtn.BackgroundColor3 = STATE.Paused and Color3.fromRGB(185, 130, 40) or Color3.fromRGB(38, 135, 88)
+FilterBtn.MouseButton1Click:Connect(function()
+    STATE.FilterSpam = not STATE.FilterSpam
+    FilterBtn.Text = STATE.FilterSpam and "Lọc Ping: BẬT" or "Lọc Ping: TẮT"
+    FilterBtn.BackgroundColor3 = STATE.FilterSpam and Color3.fromRGB(35, 95, 180) or Color3.fromRGB(48, 52, 66)
 end)
 
 CopyAllBtn.MouseButton1Click:Connect(function()
-    if #logEntries == 0 then
-        HintLabel.Text = "Chưa có log nào để copy"
-        return
+    if #recordedLogs == 0 then return end
+    local fullText = table.concat(recordedLogs, "\n")
+    if setclipboard then
+        setclipboard(fullText)
+        CopyAllBtn.Text = "✓ Đã Copy!"
+        task.delay(1.2, updateCopyBtn)
     end
-    copyText(table.concat(logEntries, "\n"), #logEntries .. " dòng log")
 end)
 
 ClearBtn.MouseButton1Click:Connect(function()
-    logEntries = {}
-    for _, child in ipairs(LogScroll:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
+    recordedLogs = {}
+    updateCopyBtn()
+    for _, child in ipairs(LogFrame:GetChildren()) do
+        if child:IsA("TextLabel") then child:Destroy() end
     end
-    HintLabel.Text = "Đã xóa sạch nhật ký"
 end)
 
 local minimized = false
@@ -554,7 +425,7 @@ MinBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
     MinBtn.Text = minimized and "+" or "-"
     TweenService:Create(MainFrame, TweenInfo.new(0.2), {
-        Size = minimized and UDim2.new(0, 310, 0, 34) or UDim2.new(0, 310, 0, FULL_H)
+        Size = minimized and UDim2.new(0, 296, 0, 36) or UDim2.new(0, 296, 0, FULL_HEIGHT)
     }):Play()
 end)
 
@@ -562,4 +433,4 @@ CloseBtn.MouseButton1Click:Connect(function()
     ScreenGui:Destroy()
 end)
 
-pushLog("SYS", "Sẵn sàng! Hãy thao tác trong game để ghi lại UI & Remote.", "-- Ready", Color3.fromRGB(115, 220, 145))
+appendLogEntry("ActionCobaltSpy Safe Hook sẵn sàng! Trạng thái Hook: " .. (hookOk and "OK" or "Lỗi"), Color3.fromRGB(115, 220, 145))
