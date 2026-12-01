@@ -3,7 +3,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
-local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -32,7 +31,7 @@ local CONFIG = {
     AutoSkip = false,
     LoopPlay = false,
     StrictVerify = true,
-    CheckInterval = 0.08, -- 80ms cực nhanh
+    CheckInterval = 0.08,
     ActionDelay = 0.25,
 }
 
@@ -42,7 +41,7 @@ local STATE = {
     Recording = false,
     Playing = false,
     StopRequested = false,
-    ActiveTab = "Main", -- "Main" | "Steps" | "Files"
+    ActiveTab = "Main",
 }
 
 local isInternalFire = false
@@ -99,7 +98,7 @@ local function addStroke(obj, color, trans)
     return s
 end
 
--- Khung chính (316x480 gọn gàng, tối ưu cảm ứng mobile)
+-- Khung chính (316x480 tối ưu cảm ứng mobile)
 local FULL_WIDTH = 316
 local FULL_HEIGHT = 480
 
@@ -132,7 +131,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -84, 1, 0)
 Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "TD Macro Hub v5 • Pro Engine"
+Title.Text = "TD Macro Hub v5.1 • Pro Engine"
 Title.TextColor3 = COLORS.TextMain
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 12
@@ -458,7 +457,7 @@ ClearLogBtn.MouseButton1Click:Connect(function()
 end)
 
 -- =========================================================================
--- TAB 2: DANH SÁCH & CHỈNH SỬA CÁC BƯỚC MACRO (XÓA LẺ TỪNG BƯỚC BỊ LỖI)
+-- TAB 2: DANH SÁCH & CHỈNH SỬA CÁC BƯỚC MACRO
 -- =========================================================================
 local StepsTopBar = Instance.new("Frame")
 StepsTopBar.Size = UDim2.new(1, 0, 0, 28)
@@ -870,7 +869,7 @@ ClearAllStepsBtn.MouseButton1Click:Connect(function()
 end)
 
 -- =========================================================================
--- HỆ THỐNG ĐỌC TIỀN TỐC ĐỘ CAO (80MS FAST-POLL + BỎ QUA INSPECT MENU)
+-- HỆ THỐNG ĐỌC TIỀN TỐC ĐỘ CAO (TƯƠNG THÍCH 100% DELTA MOBILE - KHÔNG DÙNG CONTINUE)
 -- =========================================================================
 local function parseMoneyText(str)
     if type(str) ~= "string" then return nil end
@@ -917,21 +916,21 @@ local function getCurrentMoney()
 
     for _, obj in ipairs(PlayerGui:GetDescendants()) do
         if obj:IsA("TextLabel") and obj.Visible and not obj:IsDescendantOf(ScreenGui) then
-            if inspectMenu and obj:IsDescendantOf(inspectMenu) then
-                continue
-            end
-            local nameLower = obj.Name:lower()
-            local parentName = obj.Parent and obj.Parent.Name:lower() or ""
-            local txt = obj.Text
-            if #txt > 0 and #txt <= 25 and not txt:find("/") and not txt:find(":") then
-                local isMoneyName = nameLower:find("cash") or nameLower:find("money") or nameLower:find("coin")
-                    or parentName:find("cash") or parentName:find("money")
-                local hasDollar = txt:find("%$") ~= nil
-                if isMoneyName or hasDollar then
-                    local parsed = parseMoneyText(txt)
-                    if parsed and parsed >= 0 then
-                        cachedMoneyLabel = obj
-                        return parsed
+            local inInspect = inspectMenu and obj:IsDescendantOf(inspectMenu)
+            if not inInspect then
+                local nameLower = obj.Name:lower()
+                local parentName = obj.Parent and obj.Parent.Name:lower() or ""
+                local txt = obj.Text
+                if #txt > 0 and #txt <= 25 and not txt:find("/") and not txt:find(":") then
+                    local isMoneyName = nameLower:find("cash") or nameLower:find("money") or nameLower:find("coin")
+                        or parentName:find("cash") or parentName:find("money")
+                    local hasDollar = txt:find("%$") ~= nil
+                    if isMoneyName or hasDollar then
+                        local parsed = parseMoneyText(txt)
+                        if parsed and parsed >= 0 then
+                            cachedMoneyLabel = obj
+                            return parsed
+                        end
                     end
                 end
             end
@@ -1276,26 +1275,23 @@ local function waitForEnoughMoneyFast(need, idx, label)
     while not STATE.StopRequested do
         local curMoney = getCurrentMoney()
         if curMoney and curMoney >= need then
-            -- Xác nhận nhanh sau 0.06s để tránh số ảo lúc chuyển wave
             task.wait(0.06)
             local recheck = getCurrentMoney()
             if recheck and recheck >= need then
                 return true
             end
         end
-        task.wait(CONFIG.CheckInterval) -- 80ms
+        task.wait(CONFIG.CheckInterval)
     end
     return false
 end
 
--- Hàm kiểm tra xem bước Đặt Unit đã thực sự thành công chưa (qua Tiền bị trừ & Model xuất hiện tại tọa độ)
 local function verifyPlaceSuccess(step, moneyBefore, troopsCountBefore)
     local tf = getTroopsFolder()
     local troopsCountAfter = tf and #tf:GetChildren() or 0
     local moneyAfter = getCurrentMoney() or moneyBefore
     local moneyDeducted = (moneyBefore - moneyAfter) >= math.max(1, (step.cost or 0) * 0.5)
 
-    -- Kiểm tra trực tiếp xem có unit cùng tên đứng tại đúng tọa độ bước đặt chưa
     local foundAtSpot = false
     if step.unitPos then
         local model = findTroopNearPos(step.unitName, step.unitPos, 4.5)
@@ -1307,7 +1303,6 @@ local function verifyPlaceSuccess(step, moneyBefore, troopsCountBefore)
     return moneyDeducted or (troopsCountAfter > troopsCountBefore) or foundAtSpot
 end
 
--- Hàm kiểm tra lại bước trước đó (ví dụ bước 5 đặt unit nhưng hụt -> quay lại đặt bổ sung trước khi chạy bước 6)
 local function recheckPreviousStepIfFailed(prevStep, prevIdx)
     if not CONFIG.StrictVerify or not prevStep then return end
     local isPrevPlace = (prevStep.args and prevStep.args[1] == P .. "e")
@@ -1315,7 +1310,7 @@ local function recheckPreviousStepIfFailed(prevStep, prevIdx)
 
     local existingUnit = findTroopNearPos(prevStep.unitName, prevStep.unitPos, 4.5)
     if existingUnit then
-        return -- Unit bước trước đã nằm trên sân, hoàn toàn hợp lệ
+        return
     end
 
     addLog(string.format("⚠ Phát hiện bước #%d (%s) chưa có unit trên sân! Đang đặt lại...", prevIdx, prevStep.label), COLORS.Amber)
@@ -1352,7 +1347,6 @@ local function executeSingleStep(step, idx)
         triggerUpgradeViaUI(step.unitName, step.unitPos)
         task.wait(0.22)
         local mAfter = getCurrentMoney() or mBefore
-        -- Nếu tiền chưa trừ (do InspectMenu vừa mở chưa kịp bấm), bấm bồi thêm 1 lần cực nhanh
         if CONFIG.StrictVerify and need > 0 and (mBefore - mAfter) < (need * 0.5) and mAfter >= need then
             triggerUpgradeViaUI(step.unitName, step.unitPos)
             task.wait(0.22)
@@ -1370,7 +1364,7 @@ local function executeSingleStep(step, idx)
                 local cBefore = tf and #tf:GetChildren() or 0
 
                 sendPacket(step.args)
-                task.wait(0.26) -- Kiểm tra nhanh sau 260ms
+                task.wait(0.26)
 
                 if verifyPlaceSuccess(step, mBefore, cBefore) then
                     success = true
@@ -1414,7 +1408,6 @@ local function playMacro()
         for idx, step in ipairs(macroSteps) do
             if STATE.StopRequested then break end
 
-            -- Trước khi chạy bước hiện tại (vd bước 6), kiểm tra lại bước trước đó (bước 5) đã đặt thành công chưa
             if idx > 1 then
                 recheckPreviousStepIfFailed(macroSteps[idx - 1], idx - 1)
             end
@@ -1424,7 +1417,6 @@ local function playMacro()
             task.wait(CONFIG.ActionDelay)
         end
 
-        -- Kiểm tra nốt bước cuối cùng sau khi chạy xong vòng
         if not STATE.StopRequested and #macroSteps > 0 then
             recheckPreviousStepIfFailed(macroSteps[#macroSteps], #macroSteps)
         end
@@ -1498,7 +1490,6 @@ PlayBtn.MouseButton1Click:Connect(function()
     task.spawn(playMacro)
 end)
 
--- Vòng lặp cập nhật tiền tốc độ cao (80ms)
 task.spawn(function()
     while ScreenGui.Parent do
         local m = getCurrentMoney()
@@ -1512,7 +1503,6 @@ task.spawn(function()
     end
 end)
 
--- Vòng lặp Auto Start Sảnh & Auto Skip Wave
 task.spawn(function()
     while ScreenGui.Parent do
         if CONFIG.AutoStart then
@@ -1546,10 +1536,9 @@ CloseBtn.MouseButton1Click:Connect(function()
     ScreenGui:Destroy()
 end)
 
--- Nạp macro mặc định từ workspace nếu đã có sẵn
 MacroNameBox.Text = CONFIG.ActiveMacro
 if not loadMacroNamed(CONFIG.ActiveMacro) then
     updateMacroStat()
 end
 refreshWorkspaceFilesUI()
-addLog("TD Macro Hub v5 sẵn sàng! Workspace: TDAutoHub/", COLORS.Green)
+addLog("TD Macro Hub v5.1 sẵn sàng! Workspace: TDAutoHub/", COLORS.Green)
