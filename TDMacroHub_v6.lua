@@ -1,4 +1,4 @@
--- TD MACRO HUB v6.2 PRO (ANTI-CRASH & MOBILE DELTA OPTIMIZED)
+-- TD MACRO HUB v6.5 PRO (SAFE LOW-GFX & LOBBY AUTO-START FIX)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -12,7 +12,7 @@ if not LocalPlayer then
     LocalPlayer = Players.LocalPlayer
 end
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-local P = string.char(0xE2, 0x81, 0x82) -- Tiền tố MultiboxFramework (\xE2\x81\x82)
+local P = string.char(0xE2, 0x81, 0x82)
 
 -- =========================================================================
 -- WORKSPACE RIÊNG: LƯU CONFIG & NHIỀU FILE MACRO (.JSON)
@@ -62,7 +62,7 @@ local serverTrackedMoney = nil
 local selectedTroopModel = nil
 
 -- =========================================================================
--- KHỞI TẠO SCREENGUI AN TOÀN TUYỆT ĐỐI (KHÔNG BAO GIỜ BỊ CHẶN PARENT)
+-- KHỞI TẠO SCREENGUI AN TOÀN
 -- =========================================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TDMacroHub"
@@ -100,7 +100,7 @@ end
 mountScreenGui(ScreenGui)
 
 -- =========================================================================
--- UI HELPERS (MODERN DARK SLATE + EMERALD/CYAN ACCENT)
+-- UI HELPERS
 -- =========================================================================
 local COLORS = {
     BgMain = Color3.fromRGB(13, 15, 20),
@@ -137,7 +137,6 @@ local function addStroke(obj, color, trans)
     return s
 end
 
--- Khung chính (324x534 tinh gọn, đủ 8 nút công tắc 2x4)
 local FULL_WIDTH = 324
 local FULL_HEIGHT = 534
 
@@ -152,7 +151,6 @@ MainFrame.Parent = ScreenGui
 addCorner(MainFrame, 13)
 addStroke(MainFrame, COLORS.StrokeBright, 0.25)
 
--- Header kéo thả với thanh điểm nhấn tinh tế
 local Header = Instance.new("Frame")
 Header.Size = UDim2.new(1, 0, 0, 42)
 Header.BackgroundColor3 = COLORS.BgHeader
@@ -187,7 +185,7 @@ local VerPill = Instance.new("TextLabel")
 VerPill.Size = UDim2.new(0, 48, 0, 18)
 VerPill.Position = UDim2.new(1, -120, 0.5, -9)
 VerPill.BackgroundColor3 = COLORS.AccentSoft
-VerPill.Text = "v6.2 PRO"
+VerPill.Text = "v6.5 PRO"
 VerPill.TextColor3 = Color3.fromRGB(130, 195, 255)
 VerPill.Font = Enum.Font.GothamBold
 VerPill.TextSize = 9
@@ -239,7 +237,6 @@ do
     end)
 end
 
--- Thanh điều hướng 3 Tab hiện đại (Segmented Pill Control)
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -22, 0, 32)
 TabBar.Position = UDim2.new(0, 11, 0, 48)
@@ -649,25 +646,18 @@ FilesPad.PaddingRight = UDim.new(0, 6)
 FilesPad.Parent = FilesScroll
 
 -- =========================================================================
--- HỆ THỐNG GIẢM ĐỒ HỌA TĂNG FPS (MAP, UNIT & QUÁI)
+-- HỆ THỐNG GIẢM ĐỒ HỌA AN TOÀN TUYỆT ĐỐI
+-- (KHÔNG ĐỤNG BASEPART / DECAL / TEXTURE / ACCESSORY / LOBBY QUEUE)
 -- =========================================================================
 local lowGfxConn1 = nil
 
-local function stripVisualsFromObject(obj)
+local function stripSafeEffectsOnly(obj)
     pcall(function()
-        if obj:IsA("BasePart") then
-            obj.Material = Enum.Material.SmoothPlastic
-            obj.Reflectance = 0
-            obj.CastShadow = false
-        elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
-            obj.Transparency = 1
-        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail")
             or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
             obj.Enabled = false
         elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
             obj.Enabled = false
-        elseif obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("Accessory") then
-            obj:Destroy()
         end
     end)
 end
@@ -691,7 +681,6 @@ local function applyLowGraphicsMode(enabled)
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 9e9
-        Lighting.Brightness = 1
         for _, eff in ipairs(Lighting:GetChildren()) do
             if eff:IsA("PostEffect") then eff.Enabled = false end
         end
@@ -711,8 +700,8 @@ local function applyLowGraphicsMode(enabled)
     task.spawn(function()
         local descendants = workspace:GetDescendants()
         for i, inst in ipairs(descendants) do
-            stripVisualsFromObject(inst)
-            if i % 400 == 0 then
+            stripSafeEffectsOnly(inst)
+            if i % 600 == 0 then
                 task.wait()
             end
         end
@@ -720,11 +709,11 @@ local function applyLowGraphicsMode(enabled)
 
     lowGfxConn1 = workspace.DescendantAdded:Connect(function(inst)
         if CONFIG.LowGFX then
-            stripVisualsFromObject(inst)
+            stripSafeEffectsOnly(inst)
         end
     end)
 
-    addLog("Đã BẬT Tăng Hiệu Suất (Giảm đồ họa Map, Unit & Quái)!", COLORS.Emerald)
+    addLog("Đã BẬT Giảm Đồ Họa an toàn (Giữ nguyên đặt unit, nâng cấp & Start sảnh).", COLORS.Emerald)
 end
 
 -- =========================================================================
@@ -1209,7 +1198,7 @@ local function triggerUpgradeViaUI(unitName, unitPos)
 end
 
 -- =========================================================================
--- KẾT NỐI DATAREMOTE & HỆ THỐNG AUTO REPLAY (CHẠY NỀN KHÔNG CHẶN UI)
+-- KẾT NỐI DATAREMOTE & HỆ THỐNG AUTO REPLAY
 -- =========================================================================
 local container = ReplicatedStorage:FindFirstChild("NetworkingContainer")
 local DataRemote = (container and container:FindFirstChild("DataRemote"))
@@ -1358,7 +1347,6 @@ local function recordPacketAsync(pkt, moneyBefore)
     addLog(string.format("[Ghi #%d] %s | Cần: $%d", #macroSteps, stepLabel, requiredMoney), Color3.fromRGB(250, 195, 85))
 end
 
--- Khởi tạo Hook & Listener trong task.spawn để không bao giờ cản trở UI hiển thị
 task.spawn(function()
     pcall(function()
         for _, re in ipairs(ReplicatedStorage:GetDescendants()) do
@@ -1825,6 +1813,45 @@ task.spawn(function()
     end
 end)
 
+local function tryTriggerLobbyStart()
+    local lobby = PlayerGui:FindFirstChild("Lobby")
+    if not lobby then return false end
+
+    local qf = lobby:FindFirstChild("QueueFrame", true)
+    local rb = qf and (qf:FindFirstChild("ReadyButton", true) or qf:FindFirstChild("StartButton", true))
+    if not rb then
+        for _, obj in ipairs(lobby:GetDescendants()) do
+            if obj:IsA("GuiButton") and obj.Visible then
+                local n = obj.Name:lower()
+                local txt = obj:IsA("TextButton") and obj.Text:lower() or ""
+                if n:find("ready") or n:find("start") or txt:find("ready") or txt:find("start") then
+                    rb = obj
+                    break
+                end
+            end
+        end
+    end
+
+    if rb and rb.Visible then
+        if type(firesignal) == "function" then
+            pcall(firesignal, rb.Activated)
+            pcall(firesignal, rb.MouseButton1Click)
+            pcall(firesignal, rb.MouseButton1Down)
+        else
+            local absPos = rb.AbsolutePosition
+            local absSize = rb.AbsoluteSize
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                vim:SendMouseButtonEvent(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5, 0, true, game, 1)
+                task.wait(0.03)
+                vim:SendMouseButtonEvent(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5, 0, false, game, 1)
+            end)
+        end
+        return true
+    end
+    return false
+end
+
 task.spawn(function()
     while ScreenGui.Parent do
         local inMatch = PlayerGui:FindFirstChild("Match") ~= nil
@@ -1841,12 +1868,7 @@ task.spawn(function()
         end
 
         if CONFIG.AutoStart then
-            local lobby = PlayerGui:FindFirstChild("Lobby")
-            local qf = lobby and lobby:FindFirstChild("QueueFrame")
-            local rb = qf and qf:FindFirstChild("ReadyButton")
-            if qf and qf.Visible and rb and rb.Visible and type(firesignal) == "function" then
-                pcall(firesignal, rb.Activated)
-                pcall(firesignal, rb.MouseButton1Click)
+            if tryTriggerLobbyStart() then
                 task.wait(2)
             end
         end
@@ -1882,4 +1904,4 @@ if CONFIG.LowGFX then
     applyLowGraphicsMode(true)
 end
 
-addLog("TD Macro Hub v6.2 Pro sẵn sàng! Auto Replay: " .. (CONFIG.AutoReplay and "BẬT" or "TẮT"), COLORS.Emerald)
+addLog("TD Macro Hub v6.5 Pro sẵn sàng!", COLORS.Emerald)
