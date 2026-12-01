@@ -1,3 +1,4 @@
+-- TD MACRO HUB v6.2 PRO (ANTI-CRASH & MOBILE DELTA OPTIMIZED)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -6,6 +7,10 @@ local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    LocalPlayer = Players.LocalPlayer
+end
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local P = string.char(0xE2, 0x81, 0x82) -- Tiền tố MultiboxFramework (\xE2\x81\x82)
 
@@ -17,7 +22,7 @@ local MACRO_DIR = WORKSPACE_DIR .. "/macros"
 local CONFIG_FILE = WORKSPACE_DIR .. "/config.json"
 
 local function ensureWorkspace()
-    if makefolder and isfolder then
+    if type(makefolder) == "function" and type(isfolder) == "function" then
         pcall(function()
             if not isfolder(WORKSPACE_DIR) then makefolder(WORKSPACE_DIR) end
             if not isfolder(MACRO_DIR) then makefolder(MACRO_DIR) end
@@ -28,15 +33,15 @@ ensureWorkspace()
 
 local CONFIG = {
     ActiveMacro = "default",
-    AutoMacro = true,      -- Tự chạy Macro khi vào trận
-    AutoReplay = true,     -- Tự động Replay khi xong trận (kèm Auto-Sniff mã lệnh)
+    AutoMacro = true,
+    AutoReplay = true,
     AutoStart = false,
     AutoSkip = false,
     LoopPlay = true,
     StrictVerify = true,
-    LowGFX = false,        -- Giảm đồ họa map, unit & quái
-    LearnedReplayCmd = "", -- Tự lưu lệnh replay bắt được từ log DataRemote nếu khác mặc định
-    CheckInterval = 0.08,  -- 80ms cực nhanh
+    LowGFX = false,
+    LearnedReplayCmd = "",
+    CheckInterval = 0.08,
     ActionDelay = 0.25,
 }
 
@@ -56,19 +61,43 @@ local lastKnownMoney = 0
 local serverTrackedMoney = nil
 local selectedTroopModel = nil
 
--- Xóa UI cũ nếu chạy lại
-local guiParent = (gethui and gethui()) or game:GetService("CoreGui")
-if not pcall(function() local _ = guiParent.Name end) then
-    guiParent = PlayerGui
-end
-local oldGui = guiParent:FindFirstChild("TDMacroHub")
-if oldGui then oldGui:Destroy() end
-
+-- =========================================================================
+-- KHỞI TẠO SCREENGUI AN TOÀN TUYỆT ĐỐI (KHÔNG BAO GIỜ BỊ CHẶN PARENT)
+-- =========================================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TDMacroHub"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = guiParent
+
+local function mountScreenGui(gui)
+    local mounted = false
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then
+            pcall(function()
+                local old = hui:FindFirstChild("TDMacroHub")
+                if old then old:Destroy() end
+                gui.Parent = hui
+                mounted = (gui.Parent == hui)
+            end)
+        end
+    end
+    if not mounted then
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            local old = cg:FindFirstChild("TDMacroHub")
+            if old then old:Destroy() end
+            gui.Parent = cg
+            mounted = (gui.Parent == cg)
+        end)
+    end
+    if not mounted then
+        local old = PlayerGui:FindFirstChild("TDMacroHub")
+        if old then old:Destroy() end
+        gui.Parent = PlayerGui
+    end
+end
+mountScreenGui(ScreenGui)
 
 -- =========================================================================
 -- UI HELPERS (MODERN DARK SLATE + EMERALD/CYAN ACCENT)
@@ -158,7 +187,7 @@ local VerPill = Instance.new("TextLabel")
 VerPill.Size = UDim2.new(0, 48, 0, 18)
 VerPill.Position = UDim2.new(1, -120, 0.5, -9)
 VerPill.BackgroundColor3 = COLORS.AccentSoft
-VerPill.Text = "v6.1 PRO"
+VerPill.Text = "v6.2 PRO"
 VerPill.TextColor3 = Color3.fromRGB(130, 195, 255)
 VerPill.Font = Enum.Font.GothamBold
 VerPill.TextSize = 9
@@ -264,7 +293,7 @@ local PageSteps = createTabButton("Steps", "Các Bước (0)", 2)
 local PageFiles = createTabButton("Files", "Workspace", 3)
 
 -- =========================================================================
--- TAB 1: ĐIỀU KHIỂN CHÍNH (AUTO MACRO, AUTO REPLAY, RECORD/PLAY, TOGGLES)
+-- TAB 1: ĐIỀU KHIỂN CHÍNH
 -- =========================================================================
 local StatusBar = Instance.new("Frame")
 StatusBar.Size = UDim2.new(1, 0, 0, 32)
@@ -292,7 +321,6 @@ StatusText.TextXAlignment = Enum.TextXAlignment.Left
 StatusText.TextTruncate = Enum.TextTruncate.AtEnd
 StatusText.Parent = StatusBar
 
--- Nút Ghi & Phát
 local RecordBtn = Instance.new("TextButton")
 RecordBtn.Size = UDim2.new(0.5, -3, 0, 34)
 RecordBtn.Position = UDim2.new(0, 0, 0, 38)
@@ -315,7 +343,6 @@ PlayBtn.TextSize = 12
 PlayBtn.Parent = PageMain
 addCorner(PlayBtn, 8)
 
--- Lưới 8 nút công tắc nhanh (2 cột x 4 hàng)
 local function createGridToggle(col, row, labelText, initialVal, activeColor, onToggle)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(0.5, -3, 0, 26)
@@ -347,7 +374,6 @@ end
 
 local refreshAutoMacroUI, refreshAutoReplayUI, refreshLowGfxUI, refreshAutoStartUI, refreshAutoSkipUI, refreshVerifyUI, refreshLoopPlayUI
 
--- Thẻ Dashboard thông tin (Tiền, File, Kịch bản, Bước tiếp theo)
 local InfoBox = Instance.new("Frame")
 InfoBox.Size = UDim2.new(1, 0, 0, 58)
 InfoBox.Position = UDim2.new(0, 0, 0, 206)
@@ -402,7 +428,6 @@ NextStepStat.TextXAlignment = Enum.TextXAlignment.Left
 NextStepStat.TextTruncate = Enum.TextTruncate.AtEnd
 NextStepStat.Parent = InfoBox
 
--- Khung Log trực tiếp
 local LogHeader = Instance.new("Frame")
 LogHeader.Size = UDim2.new(1, 0, 0, 20)
 LogHeader.Position = UDim2.new(0, 0, 0, 268)
@@ -462,7 +487,7 @@ local function setStatus(text, color)
 end
 
 local function addLog(msg, color)
-    logOrder += 1
+    logOrder = logOrder + 1
     local item = Instance.new("TextLabel")
     item.LayoutOrder = logOrder
     item.Size = UDim2.new(1, 0, 0, 0)
@@ -476,7 +501,9 @@ local function addLog(msg, color)
     item.TextXAlignment = Enum.TextXAlignment.Left
     item.Parent = LogFrame
     task.defer(function()
-        LogFrame.CanvasPosition = Vector2.new(0, math.huge)
+        if LogFrame and LogFrame.Parent then
+            LogFrame.CanvasPosition = Vector2.new(0, 999999)
+        end
     end)
 end
 
@@ -627,20 +654,22 @@ FilesPad.Parent = FilesScroll
 local lowGfxConn1 = nil
 
 local function stripVisualsFromObject(obj)
-    if obj:IsA("BasePart") then
-        obj.Material = Enum.Material.SmoothPlastic
-        obj.Reflectance = 0
-        obj.CastShadow = false
-    elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
-        obj.Transparency = 1
-    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
-        or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-        obj.Enabled = false
-    elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-        obj.Enabled = false
-    elseif obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("Accessory") then
-        pcall(function() obj:Destroy() end)
-    end
+    pcall(function()
+        if obj:IsA("BasePart") then
+            obj.Material = Enum.Material.SmoothPlastic
+            obj.Reflectance = 0
+            obj.CastShadow = false
+        elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
+            obj.Transparency = 1
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+            or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+            obj.Enabled = false
+        elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            obj.Enabled = false
+        elseif obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("Accessory") then
+            obj:Destroy()
+        end
+    end)
 end
 
 local function applyLowGraphicsMode(enabled)
@@ -709,7 +738,7 @@ end
 
 local function saveConfigToDisk()
     ensureWorkspace()
-    if not writefile then return end
+    if type(writefile) ~= "function" then return end
     local ok, encoded = pcall(HttpService.JSONEncode, HttpService, CONFIG)
     if ok then
         pcall(writefile, CONFIG_FILE, encoded)
@@ -718,7 +747,7 @@ end
 
 local function loadConfigFromDisk()
     ensureWorkspace()
-    if isfile and readfile and isfile(CONFIG_FILE) then
+    if type(isfile) == "function" and type(readfile) == "function" and isfile(CONFIG_FILE) then
         local ok, data = pcall(function()
             return HttpService:JSONDecode(readfile(CONFIG_FILE))
         end)
@@ -773,7 +802,7 @@ end
 
 local function saveMacroNamed(macroName)
     ensureWorkspace()
-    if not writefile then
+    if type(writefile) ~= "function" then
         addLog("Executor không hỗ trợ writefile.", COLORS.Red)
         return
     end
@@ -796,7 +825,7 @@ local function saveMacroNamed(macroName)
     end
     local ok, encoded = pcall(HttpService.JSONEncode, HttpService, serializable)
     if ok then
-        writefile(filePath, encoded)
+        pcall(writefile, filePath, encoded)
         updateMacroStat()
         if refreshWorkspaceFilesUI then refreshWorkspaceFilesUI() end
         addLog(string.format("Đã lưu %d bước vào %s!", #macroSteps, filePath), COLORS.Emerald)
@@ -808,7 +837,7 @@ local function loadMacroNamed(macroName)
     local cleanName = sanitizeFileName(macroName)
     local filePath = string.format("%s/%s.json", MACRO_DIR, cleanName)
 
-    if isfile and readfile and isfile(filePath) then
+    if type(isfile) == "function" and type(readfile) == "function" and isfile(filePath) then
         local ok, data = pcall(function()
             return HttpService:JSONDecode(readfile(filePath))
         end)
@@ -898,13 +927,13 @@ refreshWorkspaceFilesUI = function()
         if child:IsA("Frame") then child:Destroy() end
     end
 
-    if not listfiles then return end
+    if type(listfiles) ~= "function" then return end
     ensureWorkspace()
     local ok, files = pcall(listfiles, MACRO_DIR)
     if not ok or type(files) ~= "table" then return end
 
     for idx, fullPath in ipairs(files) do
-        local nameOnly = fullPath:match("([^/\\]+)%.json$")
+        local nameOnly = tostring(fullPath):match("([^/\\]+)%.json$")
         if nameOnly then
             local isCurrent = (nameOnly == CONFIG.ActiveMacro)
             local row = Instance.new("Frame")
@@ -954,7 +983,7 @@ refreshWorkspaceFilesUI = function()
             end)
 
             delBtn.MouseButton1Click:Connect(function()
-                if delfile then
+                if type(delfile) == "function" then
                     pcall(delfile, fullPath)
                     refreshWorkspaceFilesUI()
                     addLog("Đã xóa file " .. nameOnly .. ".json", COLORS.Amber)
@@ -1048,7 +1077,7 @@ local function getCurrentMoney()
 end
 
 -- =========================================================================
--- TÌM UNIT TRÊN SÂN (WORKSPACE.TROOPS) & XÁC THỰC TIỀN TRỪ / TỒN TẠI UNIT
+-- TÌM UNIT TRÊN SÂN & XÁC THỰC TIỀN TRỪ / TỒN TẠI UNIT
 -- =========================================================================
 local function getTroopsFolder()
     return workspace:FindFirstChild("Troops") or workspace:FindFirstChild("Units")
@@ -1138,7 +1167,7 @@ local function triggerUpgradeViaUI(unitName, unitPos)
     local troop = findTroopNearPos(unitName, unitPos, 8)
     if troop then
         local cd = troop:FindFirstChildWhichIsA("ClickDetector", true)
-        if cd and fireclickdetector then
+        if cd and type(fireclickdetector) == "function" then
             pcall(fireclickdetector, cd)
             task.wait(0.08)
         end
@@ -1148,8 +1177,8 @@ local function triggerUpgradeViaUI(unitName, unitPos)
             if cam then
                 local screenPt, onScreen = cam:WorldToViewportPoint(troop:GetPivot().Position + Vector3.new(0, 2, 0))
                 if onScreen then
-                    local vim = game:GetService("VirtualInputManager")
                     pcall(function()
+                        local vim = game:GetService("VirtualInputManager")
                         vim:SendMouseButtonEvent(screenPt.X, screenPt.Y, 0, true, game, 1)
                         task.wait(0.03)
                         vim:SendMouseButtonEvent(screenPt.X, screenPt.Y, 0, false, game, 1)
@@ -1160,7 +1189,7 @@ local function triggerUpgradeViaUI(unitName, unitPos)
         end
     end
 
-    if firesignal then
+    if type(firesignal) == "function" then
         pcall(firesignal, upgBtn.Activated)
         pcall(firesignal, upgBtn.MouseButton1Click)
         pcall(firesignal, upgBtn.MouseButton1Down)
@@ -1169,8 +1198,8 @@ local function triggerUpgradeViaUI(unitName, unitPos)
         local absSize = upgBtn.AbsoluteSize
         local cx = absPos.X + absSize.X * 0.5
         local cy = absPos.Y + absSize.Y * 0.5
-        local vim = game:GetService("VirtualInputManager")
         pcall(function()
+            local vim = game:GetService("VirtualInputManager")
             vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
             task.wait(0.03)
             vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
@@ -1180,7 +1209,7 @@ local function triggerUpgradeViaUI(unitName, unitPos)
 end
 
 -- =========================================================================
--- KẾT NỐI DATAREMOTE (GHI ĐẶT UNIT + AUTO-SNIFF REPLAY)
+-- KẾT NỐI DATAREMOTE & HỆ THỐNG AUTO REPLAY (CHẠY NỀN KHÔNG CHẶN UI)
 -- =========================================================================
 local container = ReplicatedStorage:FindFirstChild("NetworkingContainer")
 local DataRemote = (container and container:FindFirstChild("DataRemote"))
@@ -1189,7 +1218,9 @@ local DataRemote = (container and container:FindFirstChild("DataRemote"))
 local function sendPacket(args)
     if not DataRemote then return end
     isInternalFire = true
-    DataRemote:FireServer({args})
+    pcall(function()
+        DataRemote:FireServer({args})
+    end)
     isInternalFire = false
 end
 
@@ -1202,9 +1233,6 @@ local function clonePacket(t)
     return copy
 end
 
--- =========================================================================
--- HỆ THỐNG AUTO REPLAY (DỰA TRÊN LOG MULTIBOXFRAMEWORK)
--- =========================================================================
 local function isMatchFinishedUIActive()
     local matchGui = PlayerGui:FindFirstChild("Match")
     if not matchGui then return false end
@@ -1230,27 +1258,26 @@ local function executeAutoReplay(reason)
     if (now - STATE.LastReplaySent) < 3.5 then return end
     STATE.LastReplaySent = now
 
-    -- Dừng phát macro hiện tại để chuẩn bị vòng mới sạch sẽ
     if STATE.Playing then
         STATE.StopRequested = true
     end
 
     addLog("Auto Replay (" .. tostring(reason) .. "): Đang gửi phiếu chơi lại...", COLORS.Emerald)
 
-    -- 1. Gọi RemoteFunction bỏ phiếu replay đặc thù của MultiboxFramework (từ log)
-    for _, rf in ipairs(ReplicatedStorage:GetDescendants()) do
-        if rf:IsA("RemoteFunction") then
-            local n = rf.Name:lower()
-            if n:find("finished_vote") or n:find("vote") or n:find("replay") then
-                task.spawn(function()
-                    pcall(function() rf:InvokeServer("replay") end)
-                    pcall(function() rf:InvokeServer("Replay") end)
-                end)
+    task.spawn(function()
+        for _, rf in ipairs(ReplicatedStorage:GetDescendants()) do
+            if rf:IsA("RemoteFunction") then
+                local n = rf.Name:lower()
+                if n:find("finished_vote") or n:find("vote") or n:find("replay") then
+                    task.spawn(function()
+                        pcall(function() rf:InvokeServer("replay") end)
+                        pcall(function() rf:InvokeServer("Replay") end)
+                    end)
+                end
             end
         end
-    end
+    end)
 
-    -- 2. Gửi gói tin DataRemote bảng lồng bảng {{cmd, ...}} theo log MultiboxFramework
     if DataRemote then
         if CONFIG.LearnedReplayCmd and CONFIG.LearnedReplayCmd ~= "" then
             sendPacket({CONFIG.LearnedReplayCmd})
@@ -1261,7 +1288,6 @@ local function executeAutoReplay(reason)
         sendPacket({P .. "n"})
     end
 
-    -- 3. Bấm trực tiếp nút Replay / Play Again trên UI Match nếu đang hiển thị
     local matchGui = PlayerGui:FindFirstChild("Match")
     if matchGui then
         for _, obj in ipairs(matchGui:GetDescendants()) do
@@ -1276,15 +1302,15 @@ local function executeAutoReplay(reason)
                 end
 
                 if n:find("replay") or n:find("again") or txt:find("replay") or txt:find("again") or txt:find("chơi lại") then
-                    if firesignal then
+                    if type(firesignal) == "function" then
                         pcall(firesignal, obj.Activated)
                         pcall(firesignal, obj.MouseButton1Click)
                         pcall(firesignal, obj.MouseButton1Down)
                     else
                         local absPos = obj.AbsolutePosition
                         local absSize = obj.AbsoluteSize
-                        local vim = game:GetService("VirtualInputManager")
                         pcall(function()
+                            local vim = game:GetService("VirtualInputManager")
                             vim:SendMouseButtonEvent(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5, 0, true, game, 1)
                             task.wait(0.03)
                             vim:SendMouseButtonEvent(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5, 0, false, game, 1)
@@ -1294,56 +1320,6 @@ local function executeAutoReplay(reason)
             end
         end
     end
-end
-
--- Lắng nghe sự kiện ev_game_finished từ ReplicatedStorage (theo log MultiboxFramework)
-for _, re in ipairs(ReplicatedStorage:GetDescendants()) do
-    if re:IsA("RemoteEvent") then
-        local n = re.Name:lower()
-        if n:find("game_finished") or n:find("match_end") or n:find("finished") then
-            re.OnClientEvent:Connect(function()
-                if CONFIG.AutoReplay then
-                    task.wait(0.6)
-                    executeAutoReplay("ev_game_finished")
-                end
-            end)
-        end
-    end
-end
-
-if DataRemote then
-    DataRemote.OnClientEvent:Connect(function(arg1)
-        if type(arg1) ~= "table" then return end
-
-        local finishedDetected = false
-        local function scanIncoming(tbl, depth)
-            if depth > 4 or type(tbl) ~= "table" then return end
-            for k, v in pairs(tbl) do
-                if type(k) == "string" then
-                    local kl = k:lower()
-                    if (kl == "cash" or kl == "money" or kl == "coins" or kl == "gold") and type(v) == "number" then
-                        serverTrackedMoney = v
-                    elseif kl:find("finished") or kl:find("gameover") or kl:find("victory") or kl:find("defeat") then
-                        finishedDetected = true
-                    end
-                elseif type(v) == "string" then
-                    local vl = v:lower()
-                    if vl:find("game_finished") or vl:find("match_finished") or vl:find("victory") or vl:find("defeat") then
-                        finishedDetected = true
-                    end
-                elseif type(v) == "table" then
-                    scanIncoming(v, depth + 1)
-                end
-            end
-        end
-        scanIncoming(arg1, 1)
-
-        if finishedDetected and CONFIG.AutoReplay then
-            task.delay(0.8, function()
-                executeAutoReplay("DataRemote Event")
-            end)
-        end
-    end)
 end
 
 local function recordPacketAsync(pkt, moneyBefore)
@@ -1382,75 +1358,129 @@ local function recordPacketAsync(pkt, moneyBefore)
     addLog(string.format("[Ghi #%d] %s | Cần: $%d", #macroSteps, stepLabel, requiredMoney), Color3.fromRGB(250, 195, 85))
 end
 
-if DataRemote then
-    local lastHookTime = 0
-    local function onDataRemoteFired(firstArg)
-        if isInternalFire then return end
-        if type(firstArg) ~= "table" then return end
-
-        local packets = {}
-        if type(firstArg[1]) == "table" then
-            for _, p in ipairs(firstArg) do
-                table.insert(packets, clonePacket(p))
+-- Khởi tạo Hook & Listener trong task.spawn để không bao giờ cản trở UI hiển thị
+task.spawn(function()
+    pcall(function()
+        for _, re in ipairs(ReplicatedStorage:GetDescendants()) do
+            if re:IsA("RemoteEvent") then
+                local n = re.Name:lower()
+                if n:find("game_finished") or n:find("match_end") or n:find("finished") then
+                    re.OnClientEvent:Connect(function()
+                        if CONFIG.AutoReplay then
+                            task.wait(0.6)
+                            executeAutoReplay("ev_game_finished")
+                        end
+                    end)
+                end
             end
-        elseif type(firstArg[1]) == "string" then
-            table.insert(packets, clonePacket(firstArg))
         end
+    end)
 
-        -- Auto-Sniff: Nếu người chơi bấm Replay thủ công lúc hết trận, tự học mã lệnh lưu vào config.json
-        for _, pkt in ipairs(packets) do
-            local cmd = pkt[1]
-            if type(cmd) == "string" and cmd:sub(1, #P) == P and isMatchFinishedUIActive() then
-                if cmd ~= P .. "e" and cmd ~= P .. "}" and cmd ~= P .. "l" then
-                    if CONFIG.LearnedReplayCmd ~= cmd then
-                        CONFIG.LearnedReplayCmd = cmd
-                        saveConfigToDisk()
-                        addLog("Auto-Sniff: Đã học mã lệnh Replay mới từ log!", Color3.fromRGB(130, 195, 255))
+    if DataRemote then
+        pcall(function()
+            DataRemote.OnClientEvent:Connect(function(arg1)
+                if type(arg1) ~= "table" then return end
+
+                local finishedDetected = false
+                local function scanIncoming(tbl, depth)
+                    if depth > 4 or type(tbl) ~= "table" then return end
+                    for k, v in pairs(tbl) do
+                        if type(k) == "string" then
+                            local kl = k:lower()
+                            if (kl == "cash" or kl == "money" or kl == "coins" or kl == "gold") and type(v) == "number" then
+                                serverTrackedMoney = v
+                            elseif kl:find("finished") or kl:find("gameover") or kl:find("victory") or kl:find("defeat") then
+                                finishedDetected = true
+                            end
+                        elseif type(v) == "string" then
+                            local vl = v:lower()
+                            if vl:find("game_finished") or vl:find("match_finished") or vl:find("victory") or vl:find("defeat") then
+                                finishedDetected = true
+                            end
+                        elseif type(v) == "table" then
+                            scanIncoming(v, depth + 1)
+                        end
+                    end
+                end
+                scanIncoming(arg1, 1)
+
+                if finishedDetected and CONFIG.AutoReplay then
+                    task.delay(0.8, function()
+                        executeAutoReplay("DataRemote Event")
+                    end)
+                end
+            end)
+        end)
+
+        local lastHookTime = 0
+        local function onDataRemoteFired(firstArg)
+            if isInternalFire then return end
+            if type(firstArg) ~= "table" then return end
+
+            local packets = {}
+            if type(firstArg[1]) == "table" then
+                for _, p in ipairs(firstArg) do
+                    table.insert(packets, clonePacket(p))
+                end
+            elseif type(firstArg[1]) == "string" then
+                table.insert(packets, clonePacket(firstArg))
+            end
+
+            for _, pkt in ipairs(packets) do
+                local cmd = pkt[1]
+                if type(cmd) == "string" and cmd:sub(1, #P) == P and isMatchFinishedUIActive() then
+                    if cmd ~= P .. "e" and cmd ~= P .. "}" and cmd ~= P .. "l" then
+                        if CONFIG.LearnedReplayCmd ~= cmd then
+                            CONFIG.LearnedReplayCmd = cmd
+                            saveConfigToDisk()
+                            addLog("Auto-Sniff: Đã học mã lệnh Replay mới!", Color3.fromRGB(130, 195, 255))
+                        end
                     end
                 end
             end
-        end
 
-        if not STATE.Recording then return end
-        local now = os.clock()
-        if (now - lastHookTime) < 0.03 then return end
-        lastHookTime = now
+            if not STATE.Recording then return end
+            local now = os.clock()
+            if (now - lastHookTime) < 0.03 then return end
+            lastHookTime = now
 
-        if #packets > 0 then
-            local moneyBefore = lastKnownMoney or 0
-            for _, pkt in ipairs(packets) do
-                task.spawn(recordPacketAsync, pkt, moneyBefore)
+            if #packets > 0 then
+                local moneyBefore = lastKnownMoney or 0
+                for _, pkt in ipairs(packets) do
+                    task.spawn(recordPacketAsync, pkt, moneyBefore)
+                end
             end
         end
-    end
 
-    if hookmetamethod and getnamecallmethod then
-        pcall(function()
-            local oldNamecall
-            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                local method = getnamecallmethod()
-                if self == DataRemote and method == "FireServer" then
-                    local arg1 = ...
-                    onDataRemoteFired(arg1)
-                end
-                return oldNamecall(self, ...)
+        local hooked = false
+        if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+            hooked = pcall(function()
+                local oldNamecall
+                oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                    local method = getnamecallmethod()
+                    if self == DataRemote and method == "FireServer" then
+                        local arg1 = ...
+                        onDataRemoteFired(arg1)
+                    end
+                    return oldNamecall(self, ...)
+                end)
             end)
-        end)
-    end
+        end
 
-    if hookfunction and DataRemote.FireServer then
-        pcall(function()
-            local oldFire
-            oldFire = hookfunction(DataRemote.FireServer, function(self, ...)
-                if self == DataRemote then
-                    local arg1 = ...
-                    onDataRemoteFired(arg1)
-                end
-                return oldFire(self, ...)
+        if not hooked and type(hookfunction) == "function" and DataRemote.FireServer then
+            pcall(function()
+                local oldFire
+                oldFire = hookfunction(DataRemote.FireServer, function(self, ...)
+                    if self == DataRemote then
+                        local arg1 = ...
+                        onDataRemoteFired(arg1)
+                    end
+                    return oldFire(self, ...)
+                end)
             end)
-        end)
+        end
     end
-end
+end)
 
 local connectedButtons = {}
 local lastUpgradeClickTime = 0
@@ -1683,7 +1713,7 @@ local function playMacro()
 end
 
 -- =========================================================================
--- KHỞI TẠO 8 NÚT CÔNG TẮC & VÒNG LẶP TỰ ĐỘNG (AUTO MACRO + AUTO REPLAY)
+-- KHỞI TẠO 8 NÚT CÔNG TẮC & VÒNG LẶP TỰ ĐỘNG
 -- =========================================================================
 loadConfigFromDisk()
 
@@ -1729,7 +1759,6 @@ refreshLoopPlayUI = createGridToggle(0, 3, "Lặp Vòng", CONFIG.LoopPlay, COLOR
     saveConfigToDisk()
 end)
 
--- Nút bấm Replay Ngay thủ công ở ô (1, 3) để test nhanh khi cần
 local ManualReplayBtn = Instance.new("TextButton")
 ManualReplayBtn.Size = UDim2.new(0.5, -3, 0, 26)
 ManualReplayBtn.Position = UDim2.new(0.5, 3, 0, 78 + 3 * 31)
@@ -1783,7 +1812,6 @@ PlayBtn.MouseButton1Click:Connect(function()
     task.spawn(playMacro)
 end)
 
--- Vòng lặp cập nhật tiền tốc độ cao (80ms)
 task.spawn(function()
     while ScreenGui.Parent do
         local m = getCurrentMoney()
@@ -1797,37 +1825,32 @@ task.spawn(function()
     end
 end)
 
--- Vòng lặp Auto Macro, Auto Replay, Auto Start Sảnh & Auto Skip Wave
 task.spawn(function()
     while ScreenGui.Parent do
         local inMatch = PlayerGui:FindFirstChild("Match") ~= nil
         local matchFinished = inMatch and isMatchFinishedUIActive()
 
-        -- 1. Kiểm tra nếu trận đấu đã kết thúc -> Gửi Auto Replay
         if CONFIG.AutoReplay and matchFinished then
             executeAutoReplay("Phát hiện màn hình kết thúc")
         end
 
-        -- 2. Tự động kích hoạt chạy Macro khi đang trong trận (và chưa kết thúc)
         if CONFIG.AutoMacro and inMatch and not matchFinished and not STATE.Playing and not STATE.Recording and #macroSteps > 0 then
             addLog("Auto Macro: Phát hiện vào trận, tự động chạy kịch bản...", COLORS.Emerald)
             task.spawn(playMacro)
             task.wait(1.5)
         end
 
-        -- 3. Auto Start ở sảnh
         if CONFIG.AutoStart then
             local lobby = PlayerGui:FindFirstChild("Lobby")
             local qf = lobby and lobby:FindFirstChild("QueueFrame")
             local rb = qf and qf:FindFirstChild("ReadyButton")
-            if qf and qf.Visible and rb and rb.Visible and firesignal then
+            if qf and qf.Visible and rb and rb.Visible and type(firesignal) == "function" then
                 pcall(firesignal, rb.Activated)
                 pcall(firesignal, rb.MouseButton1Click)
                 task.wait(2)
             end
         end
 
-        -- 4. Auto Skip Wave
         if CONFIG.AutoSkip and DataRemote and inMatch and not matchFinished then
             sendPacket({P .. "l"})
         end
@@ -1859,4 +1882,4 @@ if CONFIG.LowGFX then
     applyLowGraphicsMode(true)
 end
 
-addLog("TD Macro Hub v6.1 Pro sẵn sàng! Auto Replay: " .. (CONFIG.AutoReplay and "BẬT" or "TẮT"), COLORS.Emerald)
+addLog("TD Macro Hub v6.2 Pro sẵn sàng! Auto Replay: " .. (CONFIG.AutoReplay and "BẬT" or "TẮT"), COLORS.Emerald)
